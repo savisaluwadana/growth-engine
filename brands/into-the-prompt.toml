@@ -1,0 +1,33 @@
+# Draft written from our planning chat. Check every line before you use it.
+slug = "into-the-prompt"
+name = "Into The Prompt"
+audience = "People learning to use AI at work who want practical help, not hype."
+offer = "An AI learning platform and a weekly newsletter at intotheprompt.com."
+tone = "Clear, curious and practical. Short sentences. Show one useful idea at a time."
+language = "English"
+# Must match the group name of this brand's channels in Postiz.
+postiz_group = "Into The Prompt"
+
+# Only true things you can prove. The AI may use these and nothing else.
+facts = [
+  "The newsletter comes out weekly.",
+]
+
+banned_claims = [
+  "10x your productivity",
+  "AI will replace you",
+  "secret prompts",
+]
+
+[research]
+sources = ["reddit", "hackernews"]
+searches = [
+  "learning to use AI at work frustrations",
+  "prompt engineering beginners struggling",
+  "AI newsletter overload",
+]
+
+# Run "python3 ge.py channels" to find the ID, then remove the # signs.
+# [[channels]]
+# platform = "linkedin"
+# postiz_channel_id = ""

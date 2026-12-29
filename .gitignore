@@ -1,0 +1,11 @@
+# Secrets and local state. Never commit these.
+.env
+.ge/
+.tools/
+research-output/
+
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+backups/

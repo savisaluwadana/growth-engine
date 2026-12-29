@@ -1,0 +1,31 @@
+# Draft written from our planning chat. Check every line before you use it.
+slug = "travenzo"
+name = "Travenzo"
+audience = "Owners of clothing shops who sell through Instagram, Facebook and WhatsApp and advertise on Meta."
+offer = "Automation that answers customer messages, helps take orders and hands over to a person when needed."
+tone = "Friendly, direct and practical. Talk like a person who has run a shop. Start with the customer's problem, not the product."
+language = "English"
+# Must match the group name of this brand's channels in Postiz.
+postiz_group = "Travenzo"
+
+# Only true things you can prove. The AI may use these and nothing else.
+facts = []
+
+banned_claims = [
+  "guaranteed sales",
+  "double your sales",
+  "replace your staff",
+  "100% accurate",
+]
+
+[research]
+sources = ["reddit", "youtube"]
+searches = [
+  "clothing store owners answering Instagram DMs",
+  "small online shop WhatsApp orders problems",
+]
+
+# Run "python3 ge.py channels" to find the ID, then remove the # signs.
+# [[channels]]
+# platform = "instagram"
+# postiz_channel_id = ""

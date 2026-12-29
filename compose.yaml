@@ -1,0 +1,195 @@
+# Growth Engine: Baserow (ideas), n8n (workflow) and Postiz (drafts and posting).
+# Every port is bound to 127.0.0.1, so nothing here is open to the internet.
+name: growth-engine
+
+services:
+  baserow:
+    image: baserow/baserow:3.0.2
+    restart: unless-stopped
+    environment:
+      BASEROW_PUBLIC_URL: http://localhost:${BASEROW_PORT:-8085}
+      # Lets n8n reach Baserow by its service name.
+      BASEROW_EXTRA_PUBLIC_URLS: http://baserow
+      BASEROW_AMOUNT_OF_WORKERS: "1"
+      BASEROW_RUN_MINIMAL: "yes"
+      BASEROW_TRIGGER_SYNC_TEMPLATES_AFTER_MIGRATION: "false"
+    ports:
+      - "127.0.0.1:${BASEROW_PORT:-8085}:80"
+    volumes:
+      - baserow-data:/baserow/data
+    networks: [app]
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.50.20
+    restart: unless-stopped
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Run "python3 ge.py init" first}
+      N8N_EDITOR_BASE_URL: http://localhost:${N8N_PORT:-5678}
+      WEBHOOK_URL: http://localhost:${N8N_PORT:-5678}
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      GENERIC_TIMEZONE: ${TIMEZONE:-Asia/Colombo}
+      TZ: ${TIMEZONE:-Asia/Colombo}
+      # One run at a time. Two runs at once could create the same draft twice.
+      N8N_CONCURRENCY_PRODUCTION_LIMIT: "1"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    networks: [app]
+
+  postiz:
+    image: ghcr.io/gitroomhq/postiz-app:v2.31.0
+    restart: unless-stopped
+    environment:
+      MAIN_URL: http://localhost:${POSTIZ_PORT:-4007}
+      FRONTEND_URL: http://localhost:${POSTIZ_PORT:-4007}
+      NEXT_PUBLIC_BACKEND_URL: http://localhost:${POSTIZ_PORT:-4007}/api
+      BACKEND_INTERNAL_URL: http://localhost:3000
+      JWT_SECRET: ${POSTIZ_JWT_SECRET:?Run "python3 ge.py init" first}
+      DATABASE_URL: postgresql://postiz:${POSTIZ_DB_PASSWORD:?Run "python3 ge.py init" first}@postiz-db:5432/postiz
+      REDIS_URL: redis://postiz-redis:6379
+      TEMPORAL_ADDRESS: temporal:7233
+      IS_GENERAL: "true"
+      RUN_CRON: "true"
+      NX_ADD_PLUGINS: "false"
+      DISABLE_REGISTRATION: ${POSTIZ_DISABLE_REGISTRATION:-false}
+      API_LIMIT: "90"
+      STORAGE_PROVIDER: ${POSTIZ_STORAGE_PROVIDER:-local}
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_ACCESS_KEY: ${CLOUDFLARE_ACCESS_KEY:-}
+      CLOUDFLARE_SECRET_ACCESS_KEY: ${CLOUDFLARE_SECRET_ACCESS_KEY:-}
+      CLOUDFLARE_BUCKETNAME: ${CLOUDFLARE_BUCKETNAME:-}
+      CLOUDFLARE_BUCKET_URL: ${CLOUDFLARE_BUCKET_URL:-}
+      CLOUDFLARE_REGION: auto
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      LINKEDIN_CLIENT_ID: ${LINKEDIN_CLIENT_ID:-}
+      LINKEDIN_CLIENT_SECRET: ${LINKEDIN_CLIENT_SECRET:-}
+      THREADS_APP_ID: ${THREADS_APP_ID:-}
+      THREADS_APP_SECRET: ${THREADS_APP_SECRET:-}
+      X_API_KEY: ${X_API_KEY:-}
+      X_API_SECRET: ${X_API_SECRET:-}
+    ports:
+      - "127.0.0.1:${POSTIZ_PORT:-4007}:5000"
+    volumes:
+      - postiz-config:/config
+      - postiz-uploads:/uploads
+    networks: [app, postiz]
+    depends_on:
+      postiz-db: { condition: service_healthy }
+      postiz-redis: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+
+  postiz-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postiz
+      POSTGRES_PASSWORD: ${POSTIZ_DB_PASSWORD}
+      POSTGRES_DB: postiz
+    volumes:
+      - postiz-db:/var/lib/postgresql/data
+    networks: [postiz]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postiz -d postiz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postiz-redis:
+    image: redis:7.2
+    restart: unless-stopped
+    volumes:
+      - postiz-redis:/data
+    networks: [postiz]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Postiz uses Temporal to run its scheduled posts.
+  temporal:
+    image: temporalio/auto-setup:1.28.1
+    restart: unless-stopped
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: temporal
+      POSTGRES_SEEDS: temporal-db
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+      ENABLE_ES: "true"
+      ES_SEEDS: temporal-search
+      ES_VERSION: v7
+      TEMPORAL_NAMESPACE: default
+    volumes:
+      - ./temporal:/etc/temporal/config/dynamicconfig:ro
+    networks: [postiz]
+    depends_on:
+      temporal-db: { condition: service_healthy }
+      temporal-search: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  temporal-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      # Only reachable inside the private "postiz" network.
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: temporal
+    volumes:
+      - temporal-db:/var/lib/postgresql/data
+    networks: [postiz]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  temporal-search:
+    image: elasticsearch:7.17.27
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms256m -Xmx256m
+      xpack.security.enabled: "false"
+      cluster.routing.allocation.disk.threshold_enabled: "true"
+      cluster.routing.allocation.disk.watermark.low: 512mb
+      cluster.routing.allocation.disk.watermark.high: 256mb
+      cluster.routing.allocation.disk.watermark.flood_stage: 128mb
+    volumes:
+      - temporal-search:/usr/share/elasticsearch/data
+    networks: [postiz]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+networks:
+  app:
+  postiz:
+
+volumes:
+  baserow-data:
+  n8n-data:
+  postiz-config:
+  postiz-uploads:
+  postiz-db:
+  postiz-redis:
+  temporal-db:
+  temporal-search:
