@@ -15,6 +15,18 @@ function h(tag, attributes, ...children) {
   return node;
 }
 
+/** An icon from icons.js. The words next to it say what it means. */
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [key, value] of Object.entries({ class: 'icon', viewBox: '0 0 24 24', 'aria-hidden': 'true' })) svg.setAttribute(key, value);
+  for (const [tag, attributes] of window.ICONS[name]) {
+    const part = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attributes)) part.setAttribute(key, value);
+    svg.append(part);
+  }
+  return svg;
+}
+
 async function api(path, body) {
   const answer = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
   const result = await answer.json().catch(() => ({ error: 'The platform gave no clear answer.' }));
@@ -30,24 +42,33 @@ function toast(text) {
   clear = setTimeout(() => { $('toast').textContent = ''; }, 5000);
 }
 
-const button = (label, action, main, more) => h('button', { type: 'button', class: main ? 'button main' : 'button', ...more, async onclick(event) {
+const button = (label, action, look, more) => h('button', { type: 'button', class: look ? `button ${look === true ? 'main' : look}` : 'button', ...more, async onclick(event) {
   const self = event.currentTarget;
   self.disabled = true;
   try { await action(); } catch (error) { if (error.message) toast(error.message); } finally { self.disabled = false; }
 } }, label);
 
-// ---- Colours: each workspace wears its own brand ----
+// ---- Black and white, light or dark. Each workspace keeps its own colour on its mark. ----
 
 const light = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
   return .2126 * r + .7152 * g + .0722 * b;
 };
 const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
-const readable = (wanted, on) => (contrast(wanted, on) >= 4.5 ? wanted : contrast('#ffffff', on) > contrast('#101418', on) ? '#ffffff' : '#101418');
-function wear(look) {
-  const style = document.documentElement.style;
-  const set = { '--ground': look.background, '--on-ground': readable(look.text, look.background), '--accent': look.accent, '--on-accent': readable(look.background, look.accent) };
-  for (const [name, value] of Object.entries(set)) style.setProperty(name, value);
+const readable = (wanted, on) => (contrast(wanted, on) >= 4.5 ? wanted : contrast('#ffffff', on) > contrast('#0a0a0a', on) ? '#ffffff' : '#0a0a0a');
+
+const darkMac = matchMedia('(prefers-color-scheme: dark)');
+let theme = 'system';
+try { theme = localStorage.getItem('theme') || 'system'; } catch { /* the choice is then not remembered */ }
+function dress() { document.documentElement.dataset.theme = theme === 'system' ? (darkMac.matches ? 'dark' : 'light') : theme; }
+darkMac.addEventListener('change', dress);
+dress();
+
+function mark(space) {
+  const node = h('span', { class: 'mark', 'aria-hidden': 'true' }, space.name.trim()[0].toUpperCase());
+  node.style.setProperty('--brand', space.look.accent);
+  node.style.setProperty('--on-brand', readable(space.look.background, space.look.accent));
+  return node;
 }
 
 // ---- Side panel ----
@@ -57,16 +78,22 @@ const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sal
 
 function rail(open) {
   const space = spaces.find((s) => s.slug === slug);
-  const link = (label, count, current, action) => h('li', {}, h('button', { type: 'button', class: 'link', 'aria-current': current ? 'page' : null, onclick: action },
-    label, count ? h('span', { class: 'count', 'aria-label': `${count} waiting` }, String(count)) : null));
+  const count = (n, quiet) => (n ? h('span', { class: quiet ? 'count quiet' : 'count', 'aria-label': `${n} waiting` }, String(n)) : null);
+  const link = (id, label, n, current, action, quiet) => h('li', {}, h('button', { type: 'button', class: 'link', 'aria-current': current ? 'page' : null, onclick: action }, icon(id), h('span', { class: 'name' }, label), count(n, quiet)));
+  const choose = (action) => () => { menu.hidePopover(); action(); };
+  const menu = h('div', { id: 'menu', popover: 'auto' },
+    spaces.map((s) => h('button', { type: 'button', class: 'link', 'aria-current': s.slug === slug ? 'true' : null, onclick: choose(() => go(s.slug, view)) }, mark(s), h('span', { class: 'name' }, s.name + (s.active ? '' : ' (off)')), count(s.waiting, true))),
+    h('hr'), h('button', { type: 'button', class: 'link', onclick: choose(newWorkspace) }, icon('plus'), h('span', { class: 'name' }, 'New workspace')));
   $('rail').replaceChildren(
     app ? h('div', { class: 'drag' }) : '',
-    h('div', {}, h('select', { class: 'switch', 'aria-label': 'Workspace', onchange(event) {
-      if (event.target.value === '+') { event.target.value = slug; newWorkspace(); } else go(event.target.value, view);
-    } }, spaces.map((s) => h('option', { value: s.slug, selected: s.slug === slug }, s.name + (s.active ? '' : ' (off)') + (s.waiting && s.slug !== slug ? ` (${s.waiting})` : ''))),
-    h('option', { value: '+' }, 'New workspace'))),
-    h('ul', {}, VIEWS.map(([id, label]) => link(label, id === 'today' ? space?.waiting : id === 'research' ? space?.new_findings : 0, !open && id === view, () => go(slug, id)))),
-    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.map(([id, label]) => link(label, 0, open === id, () => openTool(id))))),
+    h('button', { type: 'button', class: 'switch', popovertarget: 'menu', 'aria-label': `Workspace: ${space.name}. Change it` }, mark(space), h('b', {}, space.name), icon('switch')), menu,
+    h('ul', {}, VIEWS.map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
+    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
+    h('div', { class: 'foot', role: 'group', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this computer']].map(([id, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(theme === id), onclick() {
+      theme = id;
+      try { localStorage.setItem('theme', id); } catch { /* fine */ }
+      dress(); rail(open);
+    } }, icon(id)))),
   );
 }
 
@@ -95,7 +122,6 @@ async function load() {
   view = VIEWS.some(([id]) => id === page) ? page : 'today';
   document.body.className = app ? 'mac' : '';
   document.title = `${next.name}: Growth Engine`;
-  wear(next.look);
   rail();
   if (view === 'settings') return settings();
   data = await api(`workspace/${slug}`);
@@ -112,7 +138,8 @@ function problem(text) {
 }
 
 const head = (title, text, ...actions) => h('div', { class: 'top' }, h('div', {}, h('h1', {}, title), text ? h('p', {}, text) : null), h('div', { class: 'does' }, actions));
-const list = (title, rows, empty) => h('section', {}, title ? h('h2', {}, title) : null, rows.length ? rows : h('p', { class: 'empty' }, empty));
+const nothing = (words, action) => h('div', { class: 'empty' }, h('p', {}, words), action);
+const list = (title, rows, empty, action) => h('section', {}, title ? h('h2', {}, title) : null, rows.length ? h('div', { class: 'rows' }, rows) : nothing(empty, action));
 
 function draw() {
   $('page').replaceChildren(...{ today, ideas, research, leads, results }[view]().flat(3).filter(Boolean));
@@ -133,31 +160,38 @@ async function decide(brief, choice, done) {
   await load();
 }
 
-function ideaButtons(b) {
+function ideaButtons(b, small) {
   const out = [];
   if (['draft', 'error', 'rejected'].includes(b.status)) out.push(button('Approve', () => decide(b, 'approve', 'Approved. It is being made now.'), b.status !== 'rejected'));
   if (['draft', 'error'].includes(b.status)) out.push(button('Edit', () => editIdea(b)));
-  if (['draft', 'error', 'approved'].includes(b.status)) out.push(button('Reject', () => decide(b, 'reject', 'Rejected.')));
+  if (['draft', 'error', 'approved'].includes(b.status)) out.push(button('Reject', () => decide(b, 'reject', 'Rejected.'), small ? 'plain' : ''));
   if (b.status === 'rejected') out.push(button('Bring back', () => decide(b, 'restore', 'Back in your list.')));
+  if (small && b.status === 'drafted') out.push(button('Look', () => look(b)), button('Open in Postiz', () => openTool('posts'), 'plain'));
   return out;
 }
 
-function idea(b) {
-  const first = b.files[0];
-  const state = b.status === 'approved' ? (b.format !== 'text' && b.making ? 'Making the files' : 'Writing the captions') : STATUS[b.status];
-  return h('article', { class: first ? 'row pictured' : 'row' },
-    first ? h('button', { type: 'button', class: 'preview', 'aria-label': `Look at ${b.title}`, onclick: () => look(b) }, media(first), b.files.length > 1 ? h('span', {}, `${b.files.length} slides`) : null) : null,
-    h('div', {}, h('h3', {}, b.title), h('div', { class: 'meta' }, `${FORMAT[b.format]}. ${state}.`), h('p', {}, b.angle || b.source_video), b.note ? h('p', { class: b.status === 'error' ? 'bad' : 'say' }, b.note) : null),
-    h('div', { class: 'does' }, ideaButtons(b), b.captions.length || b.files.length ? button('Look', () => look(b)) : null));
-}
+const stateOf = (b) => h('span', { class: `state ${b.status}` }, b.status === 'approved' ? (b.format !== 'text' && b.making ? 'Making the files' : 'Writing the captions') : STATUS[b.status]);
+const about = (b) => [h('p', {}, b.angle || b.source_video), b.note ? h('p', { class: b.status === 'error' ? 'bad' : 'say' }, b.note) : null];
+
+/** One line, for the list on Today. */
+const idea = (b) => h('article', { class: 'row pictured' },
+  b.files.length ? h('button', { type: 'button', class: 'thumb', 'aria-label': `Look at ${b.title}`, onclick: () => look(b) }, media(b.files[0])) : h('span', { class: 'thumb', 'aria-hidden': 'true' }, icon(b.format)),
+  h('div', {}, h('h3', {}, b.title), h('div', { class: 'facts' }, stateOf(b), h('span', {}, FORMAT[b.format]), b.files.length > 1 ? h('span', {}, `${b.files.length} slides`) : null), about(b)),
+  h('div', { class: 'does' }, ideaButtons(b, true)));
+
+/** One card, for Ideas, where the pictures matter most. */
+const card = (b) => h('article', { class: 'card' },
+  b.files.length ? h('button', { type: 'button', class: b.files.length > 1 ? 'stage many' : 'stage', 'aria-label': `Look at ${b.title}`, onclick: () => look(b) }, b.files.slice(0, 3).map((f) => media(f))) : h('div', { class: 'stage blank' }, icon(b.format)),
+  h('div', { class: 'body' }, h('div', { class: 'facts' }, stateOf(b), h('span', {}, FORMAT[b.format])), h('h3', {}, b.title), about(b)),
+  h('div', { class: 'does' }, ideaButtons(b, true)));
 
 function look(b) {
   const clip = b.files.some((f) => f.path.includes('/clip-'));
   dialog(b.title, true,
     b.files.length ? h('div', { class: 'reel' }, b.files.map((f) => media(f, true))) : null,
-    b.captions.map((c) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, c.channel), h('p', { class: 'say' }, c.text || 'Not written yet.')))),
+    b.captions.length ? h('div', { class: 'rows' }, b.captions.map((c) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, c.channel), h('p', { class: 'say' }, c.text || 'Not written yet.'))))) : null,
     h('div', { class: 'end' }, b.status === 'drafted' ? button('Open in Postiz', () => { $('dialog').close(); openTool('posts'); }, true) : ideaButtons(b),
-      b.files.length && !clip && ['draft', 'error'].includes(b.status) ? button('Make it again', () => decide(b, 'remake', 'It will be made again.')) : null, button('Close', () => $('dialog').close())));
+      b.files.length && !clip && ['draft', 'error'].includes(b.status) ? button('Make it again', () => decide(b, 'remake', 'It will be made again.')) : null));
 }
 
 function editIdea(b = { format: 'carousel' }) {
@@ -184,15 +218,17 @@ function editIdea(b = { format: 'carousel' }) {
   turn();
 }
 
+const addIdea = (main) => h('button', { type: 'button', class: main ? 'button main' : 'button', onclick: () => editIdea() }, icon('plus'), 'New idea');
+
 function ideas() {
   const groups = { waiting: ['draft', 'error'], making: ['approved'], ready: ['drafted'], rejected: ['rejected'] };
   const names = { waiting: 'Waiting for you', making: 'Being made', ready: 'In Postiz', rejected: 'Rejected' };
   const found = data.briefs.filter((b) => groups[filter].includes(b.status));
   const empty = { waiting: 'Nothing is waiting. Add an idea, or ask Penny in Nod for some.', making: 'Nothing is being made right now.', ready: 'Approved ideas appear here when their drafts are in Postiz.', rejected: 'You have not rejected anything.' };
-  return [head('Ideas', 'Approve an idea and the platform makes it. It then waits in Postiz until you schedule it.', button('New idea', () => editIdea(), true)),
-    h('div', { class: 'tabs' }, Object.entries(names).map(([id, label]) => h('button', { type: 'button', class: 'button', 'aria-pressed': String(filter === id), onclick() { filter = id; draw(); } },
-      `${label} (${data.briefs.filter((b) => groups[id].includes(b.status)).length})`))),
-    list('', found.map(idea), empty[filter])];
+  return [head('Ideas', 'Approve an idea and the platform makes it. It then waits in Postiz until you schedule it.', addIdea(true)),
+    h('div', { class: 'tabs' }, Object.entries(names).map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(filter === id), onclick() { filter = id; draw(); } },
+      label, h('span', {}, String(data.briefs.filter((b) => groups[id].includes(b.status)).length))))),
+    h('section', {}, found.length ? h('div', { class: 'cards' }, found.map(card)) : nothing(empty[filter], filter === 'waiting' ? addIdea() : null))];
 }
 
 // ---- Research ----
@@ -201,10 +237,10 @@ const web = (address) => /^https?:\/\//.test(address);
 function finding(f) {
   const choose = (choice, done) => async () => { await api(`decide-finding/${slug}`, { id: f.id, choice }); toast(done); await load(); };
   return h('article', { class: 'row' },
-    h('div', {}, h('h3', {}, f.title), h('div', { class: 'meta' }, [f.platform, f.seen_on, f.engagement].filter(Boolean).join(', ')), f.summary ? h('p', {}, f.summary) : null,
+    h('div', {}, h('h3', {}, f.title), h('div', { class: 'facts' }, [SOURCE[f.platform] || f.platform, f.seen_on, f.engagement].filter(Boolean).map((x) => h('span', {}, x))), f.summary ? h('p', {}, f.summary) : null,
       web(f.source) ? h('a', { href: f.source, target: '_blank', rel: 'noopener noreferrer' }, 'Open the source') : null),
-    h('div', { class: 'does' }, f.status === 'new' ? [button('Keep', choose('accepted', 'Kept.'), true), button('Drop', choose('rejected', 'Dropped.'))]
-      : [button('Use for an idea', () => editIdea({ title: f.title.slice(0, 120), format: 'carousel', angle: f.summary }), true), button('Drop', choose('rejected', 'Dropped.'))]));
+    h('div', { class: 'does' }, f.status === 'new' ? [button('Keep', choose('accepted', 'Kept.'), true), button('Drop', choose('rejected', 'Dropped.'), 'plain')]
+      : [button('Use for an idea', () => editIdea({ title: f.title.slice(0, 120), format: 'carousel', angle: f.summary })), button('Drop', choose('rejected', 'Dropped.'), 'plain')]));
 }
 
 function research() {
@@ -224,7 +260,7 @@ function research() {
 
 function lead(l) {
   return h('article', { class: 'row' },
-    h('div', {}, h('h3', {}, l.company ? `${l.name}, ${l.company}` : l.name), h('div', { class: 'meta' }, [l.stage, l.intent.replaceAll('_', ' '), l.meeting && `meeting ${l.meeting.replace('T', ' ').slice(0, 16)}`].filter(Boolean).join(', ')),
+    h('div', {}, h('h3', {}, l.company ? `${l.name}, ${l.company}` : l.name), h('div', { class: 'facts' }, [l.stage, l.intent.replaceAll('_', ' '), l.meeting && `Meeting ${l.meeting.replace('T', ' ').slice(0, 16)}`].filter(Boolean).map((x) => h('span', {}, x.replace(/^./, (c) => c.toUpperCase())))),
       l.reply ? h('p', { class: 'say' }, l.reply) : null),
     h('div', { class: 'does' }, l.needs_you ? [button('Answer in Sellbird', () => openTool('sales'), true), button('Done', async () => { await api(`lead-done/${slug}`, { id: l.id }); toast('Marked as done.'); await load(); })] : null));
 }
@@ -234,10 +270,14 @@ const leads = () => [head('Leads', 'People from Sellbird. It drafts the answers,
   list('Everyone', data.leads.filter((l) => !l.needs_you).map(lead), ports[slug] ? 'New people appear here when Sellbird finds them.' : 'Sellbird is not set up for this workspace yet. See docs/outreach.md.')];
 
 const number = (value) => Math.round(value).toLocaleString();
-const results = () => [head('Results', 'The latest numbers for each published post, most viewed first. They update once a day.'),
-  data.results.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Post', 'Views', 'Clicks', 'Replies', 'Likes'].map((name) => h('th', { scope: 'col' }, name)))),
-    h('tbody', {}, data.results.map((r) => h('tr', {}, h('td', {}, h('h3', {}, r.title), h('div', { class: 'meta' }, r.caption.slice(0, 140))), ['views', 'clicks', 'replies', 'likes'].map((k) => h('td', {}, number(r[k])))))))
-    : h('p', { class: 'empty' }, 'Numbers appear a day after your first post goes out.')];
+function results() {
+  const most = Math.max(1, ...data.results.map((r) => r.views));
+  const bar = (r) => { const node = h('div', { class: 'bar', 'aria-hidden': 'true' }, h('i')); node.firstChild.style.setProperty('--part', `${(r.views / most) * 100}%`); return node; };
+  return [head('Results', 'The latest numbers for each published post, most viewed first. They update once a day.'),
+    data.results.length ? h('div', { class: 'rows' }, h('table', {}, h('thead', {}, h('tr', {}, ['Post', 'Views', 'Clicks', 'Replies', 'Likes'].map((name) => h('th', { scope: 'col' }, name)))),
+      h('tbody', {}, data.results.map((r) => h('tr', {}, h('td', {}, h('h3', {}, r.title), r.caption ? h('div', { class: 'facts' }, r.caption.slice(0, 140)) : null, bar(r)), ['views', 'clicks', 'replies', 'likes'].map((k) => h('td', {}, number(r[k]))))))))
+      : nothing('Numbers appear a day after your first post goes out.')];
+}
 
 // ---- Today ----
 
@@ -245,18 +285,20 @@ function today() {
   const waiting = data.briefs.filter((b) => ['draft', 'error'].includes(b.status));
   const people = data.leads.filter((l) => l.needs_you);
   const fresh = data.findings.filter((f) => f.status === 'new').length;
-  const making = data.briefs.filter((b) => b.status === 'approved').length;
   const total = waiting.length + people.length;
   const health = h('div', { class: 'notice', hidden: true });
   api('health').then((all) => {
     const broken = all.filter((x) => !x.ready);
     health.hidden = !broken.length;
-    health.replaceChildren(h('h2', {}, 'Not ready yet'), h('ul', {}, broken.map((x) => h('li', {}, `${x.name}: ${x.fix}`))), app ? h('p', {}, button('Open the start screen', () => app.setup())) : '');
+    health.replaceChildren(icon('alert'), h('div', {}, h('h2', {}, 'Not ready yet'), h('ul', {}, broken.map((x) => h('li', {}, `${x.name}: ${x.fix}`)))), app ? button('Open the start screen', () => app.setup()) : '');
   }).catch(() => {});
-  return [head(total ? `${total} ${total === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you',
-    [making && `${making} being made now.`, fresh && `${fresh} new findings to look at.`].filter(Boolean).join(' '), fresh ? button('Look at findings', () => go(slug, 'research')) : null, button('New idea', () => editIdea(), !total)),
-  health, people.length ? list('People waiting for an answer', people.map(lead)) : null,
-  waiting.length || !people.length ? list('Ideas to approve', waiting.map(idea), 'All caught up. Ask Penny in Nod for ideas, or add one yourself.') : null];
+  const cell = (label, n, page, tab) => h('button', { type: 'button', onclick() { if (tab) filter = tab; go(slug, page); } }, h('span', {}, label), h('b', {}, String(n)));
+  const at = (status) => data.briefs.filter((b) => b.status === status).length;
+  return [head(total ? `${total} ${total === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you', total ? 'Approve what is good. Everything else waits.' : 'You are all caught up in this workspace.', addIdea(true)),
+    health,
+    h('div', { class: 'strip' }, cell('Ideas to approve', waiting.length, 'ideas', 'waiting'), cell('Being made', at('approved'), 'ideas', 'making'), cell('In Postiz', at('drafted'), 'ideas', 'ready'), cell('New findings', fresh, 'research')),
+    people.length ? list('People waiting for an answer', people.map(lead)) : null,
+    waiting.length || !people.length ? list('Ideas to approve', waiting.map(idea), 'Ask Penny in Nod for ideas, or add one yourself.', addIdea()) : null];
 }
 
 // ---- Forms ----
@@ -270,7 +312,7 @@ const lines = (value) => value.split('\n').map((s) => s.trim()).filter(Boolean);
 
 function dialog(title, wide, ...content) {
   $('dialog').className = wide ? 'wide' : '';
-  $('dialog').replaceChildren(h('h2', {}, title), ...content.flat(3).filter(Boolean));
+  $('dialog').replaceChildren(h('header', {}, h('h2', {}, title), button(icon('close'), () => $('dialog').close(), 'plain', { 'aria-label': 'Close' })), h('div', { class: 'inside' }, content));
   $('dialog').setAttribute('aria-label', title);
   if (!$('dialog').open) $('dialog').showModal();
 }
@@ -297,6 +339,9 @@ function newWorkspace() {
   dialog('New workspace', false, form);
 }
 
+const SOURCE = { reddit: 'Reddit', youtube: 'YouTube', hackernews: 'Hacker News', github: 'GitHub', x: 'X' };
+const panel = (title, words, ...content) => h('div', { class: 'panel' }, h('div', {}, h('h2', {}, title), h('p', {}, words)), h('div', {}, content));
+
 async function settings() {
   const { brand: b, look, music, voices, sources, platforms } = await api(`settings/${slug}`);
   const colours = { ...look, ...b.look }, sound = { music: 'calm', effects: true, ...b.sound };
@@ -316,21 +361,20 @@ async function settings() {
     }
     try { await api(`settings/${slug}`, save); toast('Saved.'); await load(); } catch (error) { form.querySelector('.problem').textContent = error.message; }
   } },
-  text('name', 'Name', b.name), area('audience', 'Who is it for?', b.audience), area('offer', 'What does it offer them?', b.offer), text('tone', 'How should it sound?', b.tone),
-  h('div', { class: 'pair' }, text('language', 'Language', b.language || 'English')),
-  h('fieldset', {}, h('legend', {}, 'What the AI may say'),
+  panel('About', 'The agents read this before they write anything.', text('name', 'Name', b.name), area('audience', 'Who is it for?', b.audience), area('offer', 'What does it offer them?', b.offer), text('tone', 'How should it sound?', b.tone), text('language', 'Language', b.language || 'English')),
+  panel('What the AI may say', 'Keeps posts true, and stops claims you cannot make.',
     area('facts', 'True facts, one per line', (b.facts || []).join('\n'), 'The AI uses these and nothing else. Only add what you can prove.'),
     area('banned', 'Never say, one per line', (b.banned_claims || []).join('\n'), 'A post with one of these is stopped.')),
-  h('fieldset', {}, h('legend', {}, 'Where it posts'), channels),
-  h('fieldset', {}, h('legend', {}, 'Look and sound'),
+  panel('Where it posts', 'Each channel belongs to one workspace only.', channels),
+  panel('Look and sound', 'Used in slides and videos.',
     h('div', { class: 'pair' }, colour('background', 'Main colour', colours.background), colour('ink', 'Text colour', colours.text), colour('accent', 'Accent colour', colours.accent)),
     h('div', { class: 'pair' }, choose('voice', 'Voice in videos', [...speaks.map((v) => [v, v.slice(3).replace(/^./, (c) => c.toUpperCase()) + (v[1] === 'f' ? ', woman' : ', man') + (v[0] === 'b' ? ', British' : '')]), ['none', 'No voice']], sound.voice || speaks[0] || 'none'),
       choose('music', 'Music in videos', [...new Set([...music, sound.music])].map((m) => [m, m === 'none' ? 'No music' : m.replace(/^./, (c) => c.toUpperCase())]), sound.music)),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'effects', checked: sound.effects }), 'Soft sound when the scene changes')),
-  h('fieldset', {}, h('legend', {}, 'Research'), area('searches', 'Usual topics, one per line, five at most', (b.research?.searches || []).join('\n')),
-    h('div', { class: 'field' }, h('span', { class: 'name' }, 'Where to look'), sources.map((s) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: `source-${s}`, checked: (b.research?.sources || ['reddit', 'hackernews']).includes(s) }), s)))),
-  h('fieldset', {}, h('legend', {}, 'This workspace'), h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'active', checked: b.active !== false }), 'Switched on. When it is off, nothing is made or drafted for it.')),
-  h('div', { class: 'end' }, h('span', { class: 'problem', role: 'alert' }), h('button', { class: 'button main' }, 'Save settings')));
+  panel('Research', 'Where to look for customer problems.', area('searches', 'Usual topics, one per line, five at most', (b.research?.searches || []).join('\n')),
+    h('div', { class: 'field' }, h('span', { class: 'name' }, 'Where to look'), sources.map((s) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: `source-${s}`, checked: (b.research?.sources || ['reddit', 'hackernews']).includes(s) }), SOURCE[s] || s)))),
+  panel('This workspace', 'Switching it off keeps everything in it.', h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'active', checked: b.active !== false }), 'Switched on. When it is off, nothing is made or drafted for it.')),
+  h('div', { class: 'end save' }, h('span', { class: 'problem', role: 'alert' }), h('button', { class: 'button main' }, 'Save settings')));
   $('page').replaceChildren(head('Settings', 'Everything the agents know about this venture. Sales settings are in its brand file.'), form);
   try {
     const all = await api('channels');

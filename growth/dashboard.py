@@ -16,8 +16,9 @@ from .config import ROOT, STATE_DIR, Problem
 from .http import HttpError, request, send
 
 WEB = ROOT / "web"
-FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
-POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css"),
+         "/icons.js": ("icons.js", "text/javascript"), "/geist.woff2": ("geist.woff2", "font/woff2")}
+POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; "
           "img-src 'self' data: http://localhost:* https:; media-src http://localhost:* https:; "
           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 DAYS = 30
@@ -82,7 +83,7 @@ class Dashboard:
     def answer(self, handler, status, body, headers=(), kind="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         handler.send_response(status)
-        for name, value in {"Content-Type": f"{kind}; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store",
+        for name, value in {"Content-Type": kind if kind.startswith("font") else f"{kind}; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store",
                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                             "Content-Security-Policy": POLICY, **dict(headers)}.items():
             handler.send_header(name, value)

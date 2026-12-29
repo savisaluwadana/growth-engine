@@ -1,6 +1,6 @@
 # The Mac app
 
-One window for all your ventures. Each venture is a **workspace** with its own colours, ideas, leads, channels and sales team, so you always see which one you are in.
+One window for all your ventures. Each venture is a **workspace** with its own ideas, leads, channels and sales team. The app is black and white, light or dark (bottom left). The coloured mark at the top left is the venture's own colour, so you always see which one you are in.
 
 ## Get it
 

@@ -133,6 +133,8 @@ if "--stay" in sys.argv:
     media = os.environ.get("SAMPLE", "")
     for r in rows.list("briefs"):
         rows.change("briefs", r["id"], {"Status": "rejected"})
+    rows.change("evidence", find, {"Title": "Why people leave without buying", "Summary": "They wait too long for a price.", "Platform": "reddit"})
+    rows.change("leads", person, {"Name": "Second Sample", "Company": "Sample Studio", "Stage": "new"})
     def brief(title, angle, form, status="draft", note="", files=()):
         return rows.add("briefs", {"Title": title, "Angle": angle, "Format": form, "Status": status, "Note": note, "Brand": [ids[T]],
                         "Media": json.dumps([{"id": str(i), "path": f"{media}/{f}"} for i, f in enumerate(files)]) if files else "", "Media status": "ready" if files else None})["id"]

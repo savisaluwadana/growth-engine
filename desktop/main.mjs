@@ -1,5 +1,5 @@
 // Growth Engine for the Mac: one window for your workspaces, Nod, Postiz, Sellbird, n8n and Baserow.
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, WebContentsView } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,7 +7,7 @@ import { answers, dockerExists, dockerRuns, findPython, isRepo, keep, readEnv, r
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SETUP = pathToFileURL(join(here, 'setup.html')).href;
-const RAIL = 232;
+const RAIL = 248;
 const KEYS = ['LLM_API_KEY', 'LLM_MODEL', 'POSTIZ_API_KEY'];
 let window, open = '', busy = false;
 const views = new Map();
@@ -242,7 +242,7 @@ function menu() {
 }
 
 function create() {
-  window = new BrowserWindow({ width: 1380, height: 880, minWidth: 940, minHeight: 600, title: 'Growth Engine', titleBarStyle: 'hiddenInset', backgroundColor: '#101418',
+  window = new BrowserWindow({ width: 1380, height: 880, minWidth: 940, minHeight: 600, title: 'Growth Engine', titleBarStyle: 'hiddenInset', backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
     webPreferences: { ...safe, preload: join(here, 'preload.cjs'), partition: 'persist:growth' } });
   guard(window.webContents, hub);
   if (repo() && !remembered()) remember(repo()); // so the app still finds it after you move it to Applications
