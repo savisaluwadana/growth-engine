@@ -1,4 +1,5 @@
-# Growth Engine: Baserow (ideas), n8n (workflow) and Postiz (drafts and posting).
+# Growth Engine: Baserow (ideas), n8n (workflow), Postiz (drafts and posting), the hub, and the picture and video makers.
+# Sellbird and Nod run next to this, as their own apps. See docs/outreach.md and docs/nod.md.
 # Every port is bound to 127.0.0.1, so nothing here is open to the internet.
 name: growth-engine
 
@@ -180,9 +181,79 @@ services:
       retries: 12
       start_period: 60s
 
+  # Joins the parts together. Nod and Sellbird on your computer reach it on 127.0.0.1.
+  hub:
+    build: { context: ., dockerfile: docker/hub.Dockerfile }
+    restart: unless-stopped
+    user: "${GE_UID:-1000}:${GE_GID:-1000}"
+    environment:
+      GE_BASEROW_URL: http://baserow
+      GE_POSTIZ_URL: http://postiz:5000/api/public/v1
+      GE_CAROUSEL_URL: http://carousel:3000
+      GE_RENDER_URL: http://video:3060
+      GE_CLIPS_URL: http://openshorts:8000
+      TZ: ${TIMEZONE:-Asia/Colombo}
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8090}:8090"
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./.ge:/app/.ge
+      - ./brands:/app/brands:ro
+      - ./research-output:/app/research-output
+    networks: [app, makers, video]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  # Pictures and carousels. Open http://localhost:3055 to edit a carousel by hand.
+  carousel:
+    profiles: [makers]
+    build: { context: ., dockerfile: docker/carousel.Dockerfile }
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CAROUSEL_PORT:-3055}:3000"
+    volumes:
+      - carousel-data:/app/data
+      - carousel-uploads:/app/public/uploads
+    networks: [makers]
+
+  # Videos with HyperFrames. Its network has no internet access.
+  video:
+    profiles: [makers]
+    build: { context: ., dockerfile: docker/video.Dockerfile }
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    networks: [video]
+
+  # Cuts long videos into clips. Off unless COMPOSE_PROFILES in .env includes "clips".
+  openshorts:
+    profiles: [clips]
+    build: "https://github.com/mutonby/openshorts.git#7bfd522bfd1747208381e92361fd714d7fd606b8"
+    restart: unless-stopped
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      WHISPER_MODEL: small
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE: int8
+    ports:
+      - "127.0.0.1:${CLIPS_PORT:-8000}:8000"
+    volumes:
+      - clips-output:/app/output
+      - clips-models:/app/.cache/huggingface
+    networks: [makers]
+
 networks:
   app:
   postiz:
+  makers:
+  video:
+    internal: true
 
 volumes:
   baserow-data:
@@ -193,3 +264,7 @@ volumes:
   postiz-redis:
   temporal-db:
   temporal-search:
+  carousel-data:
+  carousel-uploads:
+  clips-output:
+  clips-models:

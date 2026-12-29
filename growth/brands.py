@@ -8,11 +8,15 @@ from .config import ROOT, Problem
 # The number is the longest caption we allow.
 PLATFORMS = {
     "instagram": 2200, "instagram-standalone": 2200, "facebook": 5000, "linkedin": 3000, "linkedin-page": 3000,
-    "threads": 500, "x": 280, "bluesky": 300, "mastodon": 500,
+    "threads": 500, "x": 280, "bluesky": 300, "mastodon": 500, "youtube": 5000, "tiktok": 2200,
 }
 SOURCES = {"reddit", "hackernews", "github", "youtube", "x"}
 KEYS = {"slug", "name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts",
-        "banned_claims", "channels", "research"}
+        "banned_claims", "channels", "research", "look", "sales"}
+LOOK = {"background": "#101418", "text": "#FFFFFF", "accent": "#FFB020", "font": "Inter"}
+SALES = {"sender_name", "sender_role", "sender_email", "email_provider", "website", "booking_url", "pricing", "benefits",
+         "postal_address", "industries", "titles", "places", "company_size", "max_emails_a_day", "warmup_started",
+         "do_not_contact", "claude_or_codex"}
 
 
 def load(folder=None):
@@ -62,6 +66,13 @@ def check(brand, file_name):
         problems.append(f"research sources must be from: {', '.join(sorted(SOURCES))}")
     if len(research.get("searches", [])) > 5:
         problems.append("use at most 5 research searches")
+    look = brand.get("look", {})
+    for key, value in look.items():
+        if key not in LOOK:
+            problems.append(f'"{key}" is not a known [look] setting')
+        elif not re.fullmatch(r"[A-Za-z0-9 ]{2,40}" if key == "font" else r"#[0-9A-Fa-f]{6}", str(value)):
+            problems.append(f'[look] {key} must be ' + ("a font name" if key == "font" else "a colour like #1A2B3C"))
+    problems += [f'"{k}" is not a known [sales] setting' for k in brand.get("sales", {}).keys() - SALES]
     return problems
 
 

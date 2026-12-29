@@ -8,6 +8,7 @@ const system = [
   `Tone: ${brand.tone}`,
   `Facts you may use:\n${brand.facts.map((f) => `- ${f}`).join('\n') || '- none'}`,
   `Never say or suggest:\n${brand.banned.map((f) => `- ${f}`).join('\n') || '- none'}`,
+  ...(job.format === 'text' ? [] : [`The post already has a ${job.format} that explains the topic. Add to it, do not repeat it.`]),
   'Rules:',
   `- At most ${Math.floor(job.max_length * 0.8)} characters.`,
   '- Plain, human language. No em dashes.',

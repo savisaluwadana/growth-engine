@@ -3,6 +3,8 @@
 .ge/
 .tools/
 research-output/
+outreach/
+approved-skills/
 
 __pycache__/
 *.pyc

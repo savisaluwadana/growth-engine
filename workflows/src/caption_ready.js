@@ -7,7 +7,16 @@ const settings = {
   instagram: { post_type: 'post' },
   'instagram-standalone': { post_type: 'post' },
   x: { who_can_reply_post: 'everyone' },
+  youtube: { title: job.brief.title.slice(0, 100), type: 'public', selfDeclaredMadeForKids: 'no', tags: [] },
+  // Only you can see it until you change this in Postiz. TikTok requires that for apps it has not reviewed yet.
+  tiktok: {
+    title: job.brief.title.slice(0, 90), privacy_level: 'SELF_ONLY', duet: false, stitch: false, comment: true, autoAddMusic: 'no',
+    brand_content_toggle: false, brand_organic_toggle: false, video_made_with_ai: true, content_posting_method: 'DIRECT_POST',
+  },
 }[job.platform] || {};
+// Networks that take fewer pictures get the first slide only, so a story is never cut in half.
+const limit = { x: 4, bluesky: 4, mastodon: 4, instagram: 10, 'instagram-standalone': 10 }[job.platform] || 20;
+const media = job.media.length > limit ? job.media.slice(0, 1) : job.media;
 const day = 24 * 60 * 60 * 1000;
 return [{ json: {
   ...job,
@@ -22,7 +31,7 @@ return [{ json: {
     tags: [],
     posts: [{
       integration: { id: job.postiz_channel_id },
-      value: [{ content: html, image: [] }],
+      value: [{ content: html, image: media }],
       settings: { __type: job.platform, ...settings },
     }],
   },

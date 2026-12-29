@@ -8,18 +8,29 @@ const channels = channelPage.results;
 const postiz = $('Get Postiz channels').all().map((item) => item.json).filter((c) => c.id);
 
 const lines = (text) => (text || '').split('\n').map((s) => s.trim()).filter(Boolean);
+const VIDEO_ONLY = ['youtube', 'tiktok'];
 const output = [];
 
 for (const brief of briefs) {
   const stop = (reason) => output.push({ json: { ok: false, brief_id: brief.id, reason } });
+  const format = brief.Format?.value || 'text';
+  // The hub makes pictures and videos first. "clips" briefs are handled by the hub alone.
+  if (format === 'clips' || (format !== 'text' && brief['Media status']?.value !== 'ready')) continue;
 
   if (brief.Brand.length !== 1) { stop('Choose exactly one brand.'); continue; }
   const brand = brands.find((b) => b.id === brief.Brand[0].id);
   if (!brand || !brand.Active) { stop('This brand is switched off. Check its brand file.'); continue; }
   if (!(brief.Angle || '').trim()) { stop('Fill in the angle: what should this post say?'); continue; }
 
-  const own = channels.filter((c) => c.Active && c.Brand.length === 1 && c.Brand[0].id === brand.id);
-  if (!own.length) { stop(`${brand.Name} has no channel with a Postiz ID.`); continue; }
+  let media = [];
+  if (format !== 'text') {
+    try { media = JSON.parse(brief.Media); } catch { media = []; }
+    if (!Array.isArray(media) || !media.length || !media.every((m) => m.id && m.path)) { stop('The picture or video is missing. Clear "Media status" and approve it again.'); continue; }
+  }
+
+  const own = channels.filter((c) => c.Active && c.Brand.length === 1 && c.Brand[0].id === brand.id
+    && (format === 'video' || !VIDEO_ONLY.includes(c.Platform)));
+  if (!own.length) { stop(`${brand.Name} has no channel with a Postiz ID for this format.`); continue; }
 
   // Two separate checks: our own channel list, and the group the channel has in Postiz.
   const problems = [];
@@ -42,6 +53,8 @@ for (const brief of briefs) {
       platform: channel.Platform,
       postiz_channel_id: channel['Postiz channel ID'],
       max_length: Number(channel['Max length']) || 500,
+      format,
+      media: media.map((m) => ({ id: m.id, path: m.path })),
       brief: { title: brief.Title, angle: brief.Angle, offer: brief.Offer || '' },
       brand: {
         name: brand.Name, audience: brand.Audience, offer: brand.Offer, tone: brand.Tone,

@@ -34,12 +34,19 @@ TABLES = {
                  url("Source"), text("Platform"), day("Seen on"), text("Engagement"), text("Key")],
     "briefs": [text("Title"), link("Brand", "brands"), link("Pain point", "pain_points"),
                select("Status", draft="gray", approved="blue", drafted="green", error="red"),
-               long("Angle"), long("Offer"), long("Note")],
+               long("Angle"), long("Offer"), long("Note"),
+               select("Format", text="gray", image="blue", carousel="purple", video="orange", clips="yellow"),
+               url("Source video"), yes_no("I may use this video"),
+               select("Media status", making="yellow", ready="green"), long("Media")],
     "content": [text("Key"), link("Brand", "brands"), link("Brief", "briefs"), link("Channel", "channels"),
                 select("Status", writing="gray", ready="blue", drafted="green"), long("Caption"),
                 text("Postiz post ID"), moment("Drafted at")],
     "results": [text("Title"), link("Brand", "brands"), link("Content", "content"), day("Measured on"),
-                number("Views"), number("Clicks"), number("Replies")],
+                number("Views"), number("Clicks"), number("Replies"), number("Likes"), long("All numbers"), text("Key")],
+    "leads": [text("Name"), link("Brand", "brands"), text("Company"), text("Email"), text("Stage"), text("Intent"),
+              long("Last reply"), yes_no("Needs you"), text("Meeting"), yes_no("Learned"), moment("Updated"), text("Key")],
+    "skills": [text("Name"), select("Status", new="blue", accepted="green", rejected="red", installed="gray"),
+               text("Repo"), text("Folder"), long("Why"), text("Risk"), long("Scan notes"), text("Commit"), text("Key")],
 }
 
 

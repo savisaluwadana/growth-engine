@@ -26,7 +26,7 @@ class Brands(unittest.TestCase):
 
     def test_mistakes_are_found(self):
         for change in ({"slug": "b"}, {"tone": " "}, {"typo": 1}, {"facts": [""]},
-                       {"channels": [{"platform": "tiktok"}]}, {"channels": [{"platform": "x"}, {"platform": "x"}]},
+                       {"channels": [{"platform": "myspace"}]}, {"look": {"accent": "red"}}, {"look": {"font": "a';}"}}, {"sales": {"typo": 1}}, {"channels": [{"platform": "x"}, {"platform": "x"}]},
                        {"research": {"sources": ["facebook"]}}, {"research": {"searches": ["q"] * 6}}):
             with self.subTest(change):
                 self.assertTrue(brands.check({**GOOD, **change}, "a"))

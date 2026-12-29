@@ -25,12 +25,23 @@ def read_env(path):
 
 
 def create_env():
-    if ENV_FILE.exists():
-        raise Problem(".env already exists. It was not changed.")
+    """Creates .env, or adds the lines that are new since you made yours. It never changes a line you have."""
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     text = re.sub("__RANDOM__", lambda _: secrets.token_hex(24), text)
-    ENV_FILE.touch(mode=0o600)
-    ENV_FILE.write_text(text, encoding="utf-8")
+    if hasattr(os, "getuid"):  # the hub runs as you, so it can read .env and .ge
+        text = text.replace("GE_UID=1000", f"GE_UID={os.getuid()}").replace("GE_GID=1000", f"GE_GID={os.getgid()}")
+    for folder in (STATE_DIR, ROOT / "research-output"):
+        folder.mkdir(mode=0o700, exist_ok=True)
+    if not ENV_FILE.exists():
+        ENV_FILE.touch(mode=0o600)
+        ENV_FILE.write_text(text, encoding="utf-8")
+        return None
+    have = read_env(ENV_FILE)
+    new = [line for line in text.splitlines() if "=" in line and not line.startswith("#") and line.split("=")[0] not in have]
+    if new:
+        old = ENV_FILE.read_text(encoding="utf-8").rstrip()
+        ENV_FILE.write_text("\n".join([old, "", "# --- Added by ge.py init ---", *new]) + "\n", encoding="utf-8")
+    return [line.split("=")[0] for line in new]
 
 
 class Settings:
@@ -56,6 +67,22 @@ class Settings:
     @property
     def postiz_url(self):
         return self.get("GE_POSTIZ_URL", f"http://localhost:{self.get('POSTIZ_PORT', '4007')}/api/public/v1")
+
+    @property
+    def carousel_url(self):
+        return self.get("GE_CAROUSEL_URL", f"http://localhost:{self.get('CAROUSEL_PORT', '3055')}")
+
+    @property
+    def render_url(self):
+        return self.get("GE_RENDER_URL", "http://localhost:3060")
+
+    @property
+    def clips_url(self):
+        return self.get("GE_CLIPS_URL", f"http://localhost:{self.get('CLIPS_PORT', '8000')}")
+
+    @property
+    def hub_url(self):
+        return f"http://localhost:{self.get('HUB_PORT', '8090')}"
 
     # Addresses used by n8n, from inside Docker.
     @property
