@@ -17,7 +17,130 @@ It suggests and prepares everything. **You approve, and you publish.**
 | Find leads, email them and answer (AI sales team) | **Sellbird** |
 | Find new skills and check them for safety | **skills.sh**, **SkillSpector** and Kit |
 
-How they fit together: [docs/how-it-works.md](docs/how-it-works.md)
+**Contents:** [Architecture](#architecture) · [How each workflow works](#how-each-workflow-works) · [Set it up](#what-you-need) · [Use it](#use-it) · [What you can add](#what-you-can-add)
+
+## Architecture
+
+```mermaid
+flowchart TB
+  nod["Nod<br/>four bots you chat with"]:::agent
+  sell["Sellbird<br/>sales team, one copy per brand"]:::agent
+  l30["last30days<br/>public posts, last 30 days"]:::agent
+  hub["Hub<br/>safe tools, makers, results"]:::tool
+  base[("Baserow<br/>shared memory for all brands")]:::tool
+  ok{{"You approve the idea"}}:::you
+  car["Open Carrusel<br/>pictures, carousels"]:::tool
+  vid["HyperFrames + Kokoro<br/>videos with voice and music"]:::tool
+  clip["OpenShorts<br/>clips from long videos"]:::tool
+  n8n["n8n<br/>captions and brand checks"]:::tool
+  post["Postiz<br/>drafts and calendar"]:::tool
+  pub{{"You publish"}}:::you
+
+  nod --> hub
+  sell --> hub
+  hub --> base
+  l30 --> base
+  base --> ok
+  ok -- "text" --> n8n
+  ok --> car --> n8n
+  ok --> vid --> n8n
+  ok --> clip
+  clip -- "each clip is a new idea" --> base
+  n8n --> post --> pub
+  pub -. "results, once a day" .-> base
+
+  classDef agent fill:#EEEDFE,stroke:#534AB7,color:#26215C
+  classDef tool fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  classDef you fill:#EFEFEF,stroke:#5E5E5E,color:#2C2C2C
+```
+
+Purple parts find and suggest. Green parts store and make. Grey parts are your decisions.
+
+| Layer | Parts | Where it runs |
+|---|---|---|
+| Agents | Nod, Sellbird | Directly on your computer, as their own apps |
+| Memory | Baserow | Docker |
+| Connection | Hub (the code in this repo) | Docker |
+| Makers | Open Carrusel, HyperFrames with Kokoro, OpenShorts | Docker. OpenShorts is off until you switch it on. |
+| Workflow and posting | n8n, Postiz | Docker |
+| Outside services | AI model, social networks, outreach mailboxes | Online |
+
+**Rules that hold it together**
+
+1. **Agents suggest, you decide.** The hub gives them no way to approve, send or publish.
+2. **Brands never mix.** Every record belongs to one brand, and each channel is checked twice before a draft is made.
+3. **No duplicates.** If something fails halfway, the next run finishes the job without posting twice.
+4. **Private by default.** Every address is open to your own computer only.
+
+More detail, limits and reasons: [docs/how-it-works.md](docs/how-it-works.md)
+
+## How each workflow works
+
+### 1. Research
+
+1. You run `python3 ge.py research <brand>`, or Scout starts a search from Nod.
+2. last30days searches recent public posts for that brand's topics.
+3. The AI writes one line per finding in new words. The title, the link and that line are kept, not the full post.
+4. Findings land in the **evidence** table as *new*. You accept or reject them.
+
+### 2. From idea to post
+
+1. Penny suggests a brief, or you write one: one brand, a title, an angle and a format.
+2. You set it to **approved**.
+3. Every 2 minutes n8n picks up approved briefs. It checks that the brand is active and that each channel really belongs to it.
+4. The AI writes one caption per channel. A banned claim, a caption that is too long or the name of another brand stops the brief, with a note.
+5. Postiz gets one **draft** per channel. You check it, schedule it, and it goes out.
+
+### 3. Pictures and carousels
+
+1. The brief's format is *image* or *carousel*, and you approve it.
+2. The hub asks the AI for the words only, and checks them against the brand's rules.
+3. The words go into a fixed design in the brand's colours. Open Carrusel turns it into 1080 x 1350 pictures.
+4. The hub uploads them to Postiz and marks the brief as ready. Then workflow 2 continues at step 3.
+
+### 4. Videos with sound
+
+1. The brief's format is *video*, and you approve it.
+2. The AI writes 4 to 6 scenes, with words for the screen and for the voice.
+3. Kokoro speaks each line. The length of the voice decides how long each scene stays.
+4. HyperFrames renders a 1080 x 1920 video with music and soft effects, at a normal social media volume.
+5. It goes to Postiz, and workflow 2 continues at step 3.
+
+### 5. Clips from a long video
+
+1. The brief's format is *clips*. You add the video link and confirm that you may use it.
+2. OpenShorts finds the best moments and cuts them into vertical clips.
+3. Each clip comes back as its own draft brief. You approve only the ones you like.
+
+### 6. Sales outreach
+
+1. `python3 ge.py sales-setup <brand>` creates a separate Sellbird for that brand and gives it the customer problems you accepted.
+2. Its agents work in order: **Scout** scores companies and people, **Writer** writes the emails, **Sender** sends them slowly, **Handler** reads replies and drafts answers, and **Analyst** shows what works.
+3. **You approve every email** in Sellbird's own dashboard.
+4. New people, replies and meetings arrive in the **leads** table. Hunter in Nod tells you who is waiting.
+
+### 7. Learning from results
+
+1. Once a day the hub copies views, clicks, replies and likes from Postiz to the **results** table.
+2. Useful sales replies become new findings, without names. You accept or reject them.
+3. Penny reads both before she suggests the next ideas.
+
+### 8. Finding new skills
+
+1. Kit suggests a skill, or you search with `python3 ge.py skills find "..."`.
+2. `python3 ge.py skills check` scans it for hidden or harmful instructions.
+3. You accept it in the **skills** table, and `python3 ge.py skills install` copies exactly the version that was checked.
+
+### Nod's normal week
+
+| When | Bot | What you get |
+|---|---|---|
+| Monday 9:10 | Scout | New findings for each brand |
+| Monday 11:20 | Penny | Five post ideas per brand to approve |
+| Weekdays 8:40 | Hunter | Who is waiting for your answer, and today's meetings |
+| First Monday of the month | Kit | Skill suggestions |
+
+These are the times in [nod/setup-prompt.md](nod/setup-prompt.md). Change them as you like. They run only while your computer is on.
 
 ## What you need
 
@@ -29,6 +152,8 @@ How they fit together: [docs/how-it-works.md](docs/how-it-works.md)
 ## Step 1: the core
 
 ```bash
+git clone https://github.com/savisaluwadana/growth-engine.git
+cd growth-engine
 python3 ge.py init          # creates .env with random passwords
 docker compose up -d        # the first start builds and downloads a lot, so give it time
 python3 ge.py setup         # creates your Baserow account and tables
@@ -69,6 +194,44 @@ If Status turns to **error**, the Note says what to fix. Set it back to approved
 
 Copy a file in `brands/` and follow [docs/adding-a-brand.md](docs/adding-a-brand.md). Everything else is shared.
 
+## What you can add
+
+**None of these are built yet.** They are open source projects that fit, in the order we would add them. Licences were read on 29 December 2026.
+
+| Add | What it would do here | Where it connects | Licence |
+|---|---|---|---|
+| [LiteLLM](https://github.com/BerriAI/litellm) | A monthly AI spending limit per brand, and one place to switch models | Between every part and the AI model | MIT, except its enterprise folder |
+| [Cal.diy](https://github.com/calcom/cal.diy) | Your own booking page for sales calls. Its makers advise it for personal use only, so use hosted Cal.com for real clients. | Sellbird's booking link, then the leads table | MIT |
+| [Umami](https://github.com/umami-software/umami) | Shows which posts and emails bring people to your website | Results table | MIT |
+| [Dub](https://github.com/dubinc/dub) | Short links that count clicks per post | Captions and the results table | AGPL, except its enterprise folders |
+| [Listmonk](https://github.com/knadh/listmonk) | Newsletters, for example for Into The Prompt | Accepted findings and published posts | AGPL |
+| [Chatwoot](https://github.com/chatwoot/chatwoot) | One inbox for Instagram, Facebook and WhatsApp messages. Meta must approve your app first. | Leads and findings, like Sellbird's replies | MIT, except its enterprise folder |
+| [Crawl4AI](https://github.com/unclecode/crawl4ai) | Reads competitor pages and your own site for facts and ideas | Findings table | Apache 2.0 |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | AI pictures as backgrounds for slides and videos. Needs a good graphics card, and each image model has its own licence. | The makers | GPL |
+| [Atomic CRM](https://github.com/marmelab/atomic-crm) or [Twenty](https://github.com/twentyhq/twenty) | A full CRM, when the leads table becomes too small | Leads table | MIT, or mostly AGPL |
+| [AgentSDR](https://github.com/Kandid-ai/AgentSDR) | Outreach on LinkedIn and WhatsApp too. Automation can break LinkedIn's rules, so read them first. | Next to Sellbird, into the leads table | MIT |
+| [Dittofeed](https://github.com/dittofeed/dittofeed) | Automatic emails for people who signed up | Leads and your own products | MIT |
+| [Langfuse](https://github.com/langfuse/langfuse) | Shows what every AI call said and cost | Hub and n8n | MIT, except its enterprise folders |
+| [ntfy](https://github.com/binwiederhier/ntfy) | Phone alerts when something needs you | Hub | Apache 2.0 or GPL |
+
+**With tools you already have**
+
+- **Nod** can also connect Gmail, Google Calendar, Slack and Notion, and you can talk to it on Telegram or WhatsApp.
+- **n8n** can connect many other apps, such as Google Sheets, without new code in the hub.
+- **Postiz** supports more networks than the brand files allow today, such as Pinterest and Reddit.
+- **Saelior** makes sense when a team or clients must approve work in separate workspaces.
+
+**Features to build in this repo**
+
+- **Goals:** you set a target, and a lead agent plans the research, posts and outreach to reach it.
+- **A reviewer agent:** sends back weak or unproven work before you see it.
+- **Approve from your phone:** a daily message with what is ready.
+- **Earned trust:** a type of post that you approved many times without changes can be scheduled by itself. Sales emails always ask.
+
+How to add a new part safely: [AGENTS.md](AGENTS.md). The order of the work: [docs/roadmap.md](docs/roadmap.md).
+
 ## What has been tested
 
-See [docs/tests.md](docs/tests.md). Before you sell this to other people, check the licences: Postiz and Sellbird are AGPL, and n8n has its own licence.
+The automatic tests pass with the real n8n, Baserow, Open Carrusel, HyperFrames, Kokoro and Sellbird. **The full Docker start, the real Postiz, OpenShorts, the Nod app and a real AI model still need their first run.** The full list is in [docs/tests.md](docs/tests.md).
+
+Before you sell this to other people, check the licences: Postiz and Sellbird are AGPL, and n8n has its own licence.
