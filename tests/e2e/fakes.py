@@ -116,7 +116,8 @@ class LlmHandler(Handler):
         if "You write the words for" in system:
             least = int(re.search(r"Give (\d+) to", system).group(1))
             words = self.server.fake.parts or [
-                {"title": "Customers message you at midnight", "text": "They ask the price & the size. <b>You are asleep.</b>"},
+                {"title": "Customers message you at midnight", "text": "They ask the price & the size. <b>You are asleep.</b>",
+                 "say": "It is midnight, and a customer just asked for a price."},
                 {"title": "By morning they bought somewhere else", "text": "A slow answer feels like a no."},
                 {"title": "Answer the first question at once", "text": "Price, sizes and delivery cover most messages."},
                 {"title": "Hand over when it matters", "text": "A person should still handle problems and special orders."},

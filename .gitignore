@@ -5,6 +5,8 @@
 research-output/
 outreach/
 approved-skills/
+music/*
+!music/README.md
 
 __pycache__/
 *.pyc

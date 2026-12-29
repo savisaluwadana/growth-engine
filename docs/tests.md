@@ -14,6 +14,7 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 **The added parts**, with the real Open Carrusel, HyperFrames 0.10.81, Sellbird 0.5.0 and SkillSpector 2.14.0:
 
 - A carousel brief becomes five real PNG slides, and a video brief a real MP4. Both end up in the right drafts.
+- Videos have a voice, music and effects at about -16 LUFS. Each spoken line was found in its own scene. This was measured, not listened to, so play one yourself.
 - Banned claims and other brands' names are stopped in slides too
 - A long video becomes one draft brief per clip (OpenShorts was a **stand-in**)
 - When a maker is off, the brief waits, and the AI is not paid twice
@@ -36,7 +37,7 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 2. **Real post:** take a draft with a picture on a test account, schedule it, and see it go live.
 3. **No mix-ups:** approve one brief for each of two brands, then run once. Check every draft's account and tone.
 4. **Failure:** run `docker compose stop postiz`, approve a brief and run the workflow. It should fail. Run `docker compose start postiz`, wait until it opens, and run again. You should have exactly one draft per channel.
-5. **Carousel and video:** approve one brief of each format. Check the look and the text.
+5. **Carousel and video:** approve one brief of each format. Check the look and the text, and listen to the voice.
 6. **Nod:** ask Penny for one idea. It should appear in briefs as a draft.
 7. **Sellbird:** send yourself one approved email, answer it, and look for the reply in the leads table.
 8. **Results:** a day after your first real post, look in the results table.

@@ -11,7 +11,7 @@ It suggests and prepares everything. **You approve, and you publish.**
 | Keep all brands, ideas and leads in one place | **Baserow** |
 | Write captions and run the steps | **n8n** |
 | Pictures and carousels | **Open Carrusel** |
-| New videos | **HyperFrames** |
+| New videos, with voice and music | **HyperFrames** and **Kokoro** |
 | Shorts from long videos | **OpenShorts** |
 | Calendar, drafts and publishing | **Postiz** |
 | Find leads, email them and answer (AI sales team) | **Sellbird** |

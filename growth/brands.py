@@ -12,8 +12,12 @@ PLATFORMS = {
 }
 SOURCES = {"reddit", "hackernews", "github", "youtube", "x"}
 KEYS = {"slug", "name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts",
-        "banned_claims", "channels", "research", "look", "sales"}
+        "banned_claims", "channels", "research", "look", "sound", "sales"}
 LOOK = {"background": "#101418", "text": "#FFFFFF", "accent": "#FFB020", "font": "Inter"}
+MUSIC = ("calm", "bright", "steady", "none")
+# The voices that speak each language. The first one is used when the brand file names none.
+VOICES = {"english": ("af_heart", "af_nova", "af_sky", "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george"),
+          "spanish": ("ef_dora",), "french": ("ff_siwis",), "hindi": ("hf_alpha",), "italian": ("if_sara",), "portuguese": ("pf_dora",)}
 SALES = {"sender_name", "sender_role", "sender_email", "email_provider", "website", "booking_url", "pricing", "benefits",
          "postal_address", "industries", "titles", "places", "company_size", "max_emails_a_day", "warmup_started",
          "do_not_contact", "claude_or_codex"}
@@ -72,6 +76,19 @@ def check(brand, file_name):
             problems.append(f'"{key}" is not a known [look] setting')
         elif not re.fullmatch(r"[A-Za-z0-9 ]{2,40}" if key == "font" else r"#[0-9A-Fa-f]{6}", str(value)):
             problems.append(f'[look] {key} must be ' + ("a font name" if key == "font" else "a colour like #1A2B3C"))
+    sound = brand.get("sound", {})
+    problems += [f'"{k}" is not a known [sound] setting' for k in sound.keys() - {"voice", "music", "effects"}]
+    speaks = VOICES.get(brand.get("language", "English").lower(), ())
+    if sound.get("voice", "none") not in (*speaks, "none"):
+        problems.append(f"[sound] voice must be one of: {', '.join((*speaks, 'none'))}")
+    music = sound.get("music", "calm")
+    if music not in MUSIC:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.(mp3|wav|m4a)", str(music)):
+            problems.append(f"[sound] music must be one of {', '.join(MUSIC)}, or a file in the music folder such as my-track.mp3")
+        elif not (ROOT / "music" / music).exists():
+            problems.append(f"[sound] music: there is no file music/{music}")
+    if not isinstance(sound.get("effects", True), bool):
+        problems.append("[sound] effects must be true or false")
     problems += [f'"{k}" is not a known [sales] setting' for k in brand.get("sales", {}).keys() - SALES]
     return problems
 

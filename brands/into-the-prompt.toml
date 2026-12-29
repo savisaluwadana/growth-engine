@@ -34,6 +34,12 @@ searches = [
   "AI newsletter overload",
 ]
 
+# Sound for videos. Other voices and your own music: docs/making-content.md
+[sound]
+voice = "af_heart"     # or "none"
+music = "calm"         # calm, bright, steady, none, or a file from the music folder
+effects = true
+
 # For Sellbird, the sales team. Fill this in when you start outreach. See docs/outreach.md.
 [sales]
 sender_name = ""

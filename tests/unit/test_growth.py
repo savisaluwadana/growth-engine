@@ -26,11 +26,13 @@ class Brands(unittest.TestCase):
 
     def test_mistakes_are_found(self):
         for change in ({"slug": "b"}, {"tone": " "}, {"typo": 1}, {"facts": [""]},
-                       {"channels": [{"platform": "myspace"}]}, {"look": {"accent": "red"}}, {"look": {"font": "a';}"}}, {"sales": {"typo": 1}}, {"channels": [{"platform": "x"}, {"platform": "x"}]},
+                       {"channels": [{"platform": "myspace"}]}, {"look": {"accent": "red"}}, {"look": {"font": "a';}"}}, {"sales": {"typo": 1}}, {"sound": {"voice": "ef_dora"}},
+                       {"sound": {"music": "../secret.mp3"}}, {"sound": {"music": "missing.mp3"}}, {"language": "Sinhala", "sound": {"voice": "af_heart"}}, {"channels": [{"platform": "x"}, {"platform": "x"}]},
                        {"research": {"sources": ["facebook"]}}, {"research": {"searches": ["q"] * 6}}):
             with self.subTest(change):
                 self.assertTrue(brands.check({**GOOD, **change}, "a"))
         self.assertEqual(brands.check(GOOD, "a"), [])
+        self.assertEqual(brands.check({**GOOD, "language": "Sinhala", "sound": {"voice": "none", "music": "calm"}}, "a"), [])
 
     def test_two_brands_cannot_share_a_channel(self):
         folder = Path(tempfile.mkdtemp())

@@ -9,6 +9,7 @@ Read README.md, docs/how-it-works.md and docs/roadmap.md first.
 - Nod and Sellbird may only suggest. Never add a hub tool that accepts, approves, sends or publishes.
 - Every hub tool works on one named brand. Each Sellbird copy keeps its own key. Sellbird always needs approval for emails.
 - The AI writes words only. Never put its text into a template without escaping it, and never render HTML it wrote.
+- Only use voices, music and effects whose licence allows business use. MusicGen does not.
 - Never install a skill that was not checked and accepted.
 - Do not copy code from the other projects into this repo.
 - Keep image and tool versions fixed. Update one at a time and test.

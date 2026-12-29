@@ -199,6 +199,7 @@ services:
       - ./.env:/app/.env:ro
       - ./.ge:/app/.ge
       - ./brands:/app/brands:ro
+      - ./music:/app/music:ro
       - ./research-output:/app/research-output
     networks: [app, makers, video]
     healthcheck:

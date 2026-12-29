@@ -121,6 +121,29 @@ if os.environ.get("KEEP"):
 expect("all four channels get the video", go() and {p["integration"]["id"] for p in postiz.posts} == {"ig", "x", "yt", "tt"}, go.output[-900:])
 expect("still only drafts", {r["type"] for r in postiz.requests} == {"draft"})
 
+
+
+def sound(data):
+    """Loudness of a video in LUFS, or None when it has no sound."""
+    (work / "s.mp4").write_bytes(data)
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(work / "s.mp4"), "-map", "0:a?", "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    return float(out.rsplit("I:", 1)[1].split()[0]) if "I:" in out else None
+
+
+print("Sound")
+level = sound(video)
+expect("the video has a voice and music at a normal level", level is not None and -19 < level < -12, level)
+scenes = [{"title": "One", "text": ""}, {"title": "Two", "text": ""}]
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:duration=2", str(work / "mine.mp3")], check=True)
+(work / "music").mkdir()
+(work / "mine.mp3").rename(work / "music/mine.mp3")
+media.ROOT, root = work, media.ROOT
+own = sound(media.make_video(settings, scenes, "T", brands.LOOK, {"voice": "none", "music": "mine.mp3", "effects": False}, "Sinhala"))
+media.ROOT = root
+expect("your own short track is repeated under the whole video", own is not None and -19 < own < -12, own)
+expect("sound can be switched off", sound(media.make_video(settings, scenes, "T", brands.LOOK, {"voice": "none", "music": "none", "effects": False}, "English")) is None)
+
 print("Clips: OpenShorts")
 postiz.posts.clear()
 no = brief("No permission", "clips", **{"Source video": "https://example.com/talk.mp4"})
@@ -140,6 +163,10 @@ llm.parts = [{"title": "Guaranteed   SALES for you", "text": ""}] * 5
 bad = brief("Banned", "carousel")
 make()
 expect("a banned claim in a slide is stopped", get(bad)["Status"]["value"] == "error" and "banned claim" in get(bad)["Note"], get(bad)["Note"])
+llm.parts = [{"title": "Fine", "text": "", "say": "You get guaranteed sales."}] * 4
+bad = brief("Banned voice", "video")
+make()
+expect("a banned claim in the voice is stopped", "banned claim" in (get(bad)["Note"] or ""), get(bad)["Note"])
 llm.parts = [{"title": "Read Test News", "text": ""}]
 bad = brief("Other brand", "image")
 make()
@@ -150,7 +177,7 @@ right, os.environ["GE_CAROUSEL_URL"] = os.environ["GE_CAROUSEL_URL"], "http://12
 later = brief("Later", "image", "test-news")
 broken = Settings()
 media.run(broken, rows, files, say=lambda t: None); media.run(broken, rows, files, say=lambda t: None)
-expect("a maker that is off makes the brief wait", get(later)["Status"]["value"] == "approved")
+expect("a maker that is off makes the brief wait, and says why", get(later)["Status"]["value"] == "approved" and "Waiting" in get(later)["Note"])
 os.environ["GE_CAROUSEL_URL"] = right
 make()
 expect("it finishes later, and the AI is paid once", get(later)["Media status"]["value"] == "ready" and len(llm.calls) == calls + 1, len(llm.calls) - calls)

@@ -7,7 +7,7 @@ In the **briefs** table, choose a **Format** and set Status to **approved**.
 | text | n8n | A caption only. Add your own picture in Postiz if you like. |
 | image | Open Carrusel | One 1080 x 1350 picture |
 | carousel | Open Carrusel | 5 to 8 slides |
-| video | HyperFrames | A silent 1080 x 1920 video |
+| video | HyperFrames and Kokoro | A 1080 x 1920 video with a voice, music and sound effects |
 | clips | OpenShorts | Several short clips from one long video |
 
 The hub makes the file first, and "Media status" becomes ready. Then n8n writes the captions and puts everything in Postiz as drafts.
@@ -19,7 +19,19 @@ The hub makes the file first, and "Media status" becomes ready. Then n8n writes 
 - **Make it again:** clear "Media" and "Media status", then approve the brief again. Do this after changing the angle.
 - **Networks differ:** X, Bluesky and Mastodon take 4 pictures at most, so they get only the first slide of a longer carousel. YouTube and TikTok only get videos.
 - **TikTok** drafts are set to "only me". Change that in Postiz when TikTok has approved your app.
-- **Sound:** videos have no music or voice yet. Add music when you publish.
+
+## Sound
+
+Set it once per brand, under `[sound]` in the brand file:
+
+- **Voice:** the words on screen are explained by a voice made on your own computer, at no cost. The voice sets how long each scene stays. English has eight voices: af_heart, af_nova, af_sky, am_adam, am_michael, bf_emma, bf_isabella and bm_george. The second letter is f for a woman and m for a man, and bf and bm are British. Spanish, French, Hindi, Italian and Portuguese have one each.
+- **Sinhala and Tamil** have no voice in this tool. Those brands get music only.
+- **Music:** `calm`, `bright` or `steady` are simple tracks this project makes with code, so there is no music licence to pay for. For better music, put a track you have the rights to in the `music` folder and use its file name.
+- **Effects:** a soft whoosh when the scene changes. `false` switches it off.
+
+Songs that are popular on Instagram or TikTok can only be added inside those apps. Business accounts often may not use them, so check first.
+
+The usual open music AI, MusicGen, is not used here because its licence does not allow business use.
 
 ## Clips from a long video
 
