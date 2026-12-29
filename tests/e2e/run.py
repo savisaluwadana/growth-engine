@@ -1,15 +1,9 @@
-"""End-to-end test: real Baserow and real n8n, with stand-ins for Postiz and the AI model.
+"""End-to-end test of ideas to drafts, with stand-ins for Postiz and the AI model. It needs nothing but Python, and uses a throwaway folder.
 
-You do not need this to use Growth Engine. It is for checking changes to the workflow.
-It needs a throwaway Baserow at GE_BASEROW_URL and the "n8n" command (the version in compose.yaml):
-
-    GE_BASEROW_URL=http://127.0.0.1:8100 python3 tests/e2e/run.py
-
-It adds test rows, so never point it at the Baserow you really use.
+    python3 tests/e2e/run.py
 """
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import threading
@@ -18,15 +12,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
-if not os.environ.get("GE_BASEROW_URL"):
-    sys.exit(__doc__)
 work = Path(tempfile.mkdtemp(prefix="growth-e2e-"))
-os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_N8N_LOCAL="1",
-                  N8N_USER_FOLDER=str(work), N8N_DIAGNOSTICS_ENABLED="false", N8N_ENCRYPTION_KEY="e2e-only")
+os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 
 import fakes  # noqa: E402
-from growth import baserow, brands, hub, research, workflow  # noqa: E402
+from growth import brands, hub, posts, research, store  # noqa: E402
 from growth.config import Problem, Settings  # noqa: E402
+from growth.http import HttpError  # noqa: E402
 
 CHANNELS = [
     {"id": "ig-shop", "name": "Shop IG", "identifier": "instagram", "customer": {"id": "g1", "name": "Test Shop"}},
@@ -51,36 +43,49 @@ def expect(name, condition, detail=""):
 
 
 def go():
-    """One run of the real workflow in real n8n. Returns True if it finished without an error."""
-    done = subprocess.run(["n8n", "execute", f"--id={workflow.WORKFLOW_ID}"], capture_output=True, text=True)
-    go.output = done.stdout + done.stderr
-    return done.returncode == 0 and "Execution was successful" in go.output
+    """One round of the hub's own work on ideas. Returns True when nothing has to wait for another round."""
+    go.output = ""
+
+    def say(words):
+        go.output += f"{words}\n"
+    try:
+        posts.captions(settings, rows, say=say)
+        posts.deliver(settings, rows, say=say)
+    except (HttpError, OSError) as error:  # the hub says this and tries again in the next round
+        say(error)
+        return False
+    return not posts.waiting(rows)
+
+
+def refused_by(action):
+    try:
+        action()
+    except Problem as error:
+        return "missing key" in str(error)
+    return False
 
 
 postiz, llm = fakes.postiz(CHANNELS), fakes.llm()
-(work / "env").write_text(f"BASEROW_EMAIL=e2e-{os.getpid()}@example.com\nBASEROW_PASSWORD=e2e-password-123\n"
-                          f"HUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\nPOSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n")
+(work / "env").write_text(f"HUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\nPOSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n")
 os.environ["GE_POSTIZ_URL"] = postiz.url
 settings = Settings()
-server = ThreadingHTTPServer(("127.0.0.1", 0), hub.handler(hub.Hub()))  # n8n gets its keys here
-os.environ["GE_HUB_URL"] = f"http://127.0.0.1:{server.server_port}"
-threading.Thread(target=server.serve_forever, daemon=True).start()
-settings.reload()
+rows = store.Rows()
 
 print("Setup")
-state = baserow.Admin(settings).set_up()
-again = baserow.Admin(settings).set_up(state)
-expect("running setup twice changes nothing", state == again)
-rows = baserow.Rows(settings, state)
 brands.sync(rows, BRANDS)
 brands.sync(rows, BRANDS)
 brand = {r["Slug"]: r["id"] for r in rows.list("brands")}
 expect("brands and channels are copied once", len(brand) == 2 and len(rows.list("channels")) == 3)
-workflow.install(settings, state)
-exported = work / "exported.json"
-workflow.run_in_n8n(f"n8n export:workflow --id={workflow.WORKFLOW_ID} --output='{exported}'")
-listed = json.loads(exported.read_text())
-expect("the installed workflow is switched off", listed[0]["active"] is False)
+the_hub = hub.Hub()
+server = ThreadingHTTPServer(("127.0.0.1", 0), hub.handler(the_hub))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+os.environ["GE_HUB_URL"] = f"http://127.0.0.1:{server.server_port}"
+the_hub._tools = hub.Tools(settings, rows)
+far = store.Remote(Settings())
+expect("commands on your computer reach the same data", len(far.list("brands", Slug="test-shop")) == 1)
+wrong = Settings()
+wrong.values["DASHBOARD_KEY"] = "wrong"
+expect("a wrong key reaches nothing", refused_by(lambda: store.Remote(wrong).list("brands")))
 
 
 def brief(title, brands_=("test-shop",), angle="Orders get lost in Instagram messages", status="approved"):

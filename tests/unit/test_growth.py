@@ -11,15 +11,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 work = Path(tempfile.mkdtemp())
-os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
+os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 (work / "env").write_text("DASHBOARD_KEY=secret-dashboard\nPOSTIZ_API_KEY=secret-postiz\nLLM_API_KEY=secret-llm\nLLM_MODEL=a/model\nLLM_BASE_URL=https://ai.test/v1/\n")
 
-from growth import analytics, baserow, brands, config, crm, keeper, power, research, workflow  # noqa: E402
+from growth import analytics, brands, config, context, crm, keeper, power, research, store  # noqa: E402
 from growth.config import Problem, Settings  # noqa: E402
 
 GOOD = {"slug": "a", "name": "A", "audience": "x", "offer": "x", "tone": "x", "postiz_group": "A"}
-STATE = {"token": "secret-baserow", "tables": {t: i for i, t in enumerate(baserow.TABLES, 1)},
-         "options": {"briefs": {"approved": 11}, "content": {"drafted": 12}}}
 
 
 class Brands(unittest.TestCase):
@@ -56,26 +54,40 @@ class Brands(unittest.TestCase):
         self.assertEqual(len(list(folder.iterdir())), 2)
 
 
-class Workflow(unittest.TestCase):
+class Data(unittest.TestCase):
     def setUp(self):
-        self.flow = workflow.build(Settings(), STATE)
+        self.rows = store.Rows(Path(tempfile.mkdtemp()) / "x.db")
 
-    def test_it_is_off_and_holds_no_secrets(self):
-        self.assertFalse(self.flow["active"])
-        self.assertNotIn("secret-", json.dumps(self.flow))
-        self.assertNotRegex(json.dumps(self.flow), r"__[A-Z_]+__")  # a placeholder that nobody filled in
+    def test_rows_keep_their_shape(self):
+        brand = self.rows.add("brands", {"Slug": "a", "Name": "A", "Active": True})
+        self.rows.add("briefs", {"Title": "සිංහල 'x\"; DROP TABLE briefs", "Brand": [brand["id"]], "Status": "draft"})
+        idea = self.rows.list("briefs")[0]
+        self.assertEqual((idea["Brand"][0]["id"], idea["Status"]["value"]), (brand["id"], "draft"))
+        self.rows.change("briefs", idea["id"], {"Status": "approved"})
+        self.assertEqual([(b["Status"]["value"], b["Title"]) for b in self.rows.list("briefs")], [("approved", idea["Title"])])
+        for bad in ({"Nothing": 1}, {"Status": "published"}):
+            with self.subTest(bad), self.assertRaises(Problem):
+                self.rows.change("briefs", idea["id"], bad)
 
-    def test_every_link_points_to_a_node(self):
-        names = [n["name"] for n in self.flow["nodes"]]
-        self.assertEqual(len(names), len(set(names)))
-        targets = {t["node"] for s in self.flow["connections"].values() for o in s["main"] for t in o}
-        self.assertLessEqual(targets | self.flow["connections"].keys(), set(names))
-        self.assertEqual(set(names) - targets, {"Every 2 minutes", "Run now"})
+    def test_a_copy_is_made_once_a_day(self):
+        self.assertTrue(self.rows.back_up())
+        self.assertFalse(self.rows.back_up())
 
-    def test_only_drafts_and_no_retry_when_creating_one(self):
-        create = next(n for n in self.flow["nodes"] if n["name"] == "Create Postiz draft")
-        self.assertNotIn("retryOnFail", create)
-        self.assertIn("type: 'draft'", (ROOT / "workflows/src/caption_ready.js").read_text())
+    def test_only_drafts_are_ever_made(self):
+        code = (ROOT / "growth/posts.py").read_text()
+        self.assertIn('"type": "draft"', code)
+        self.assertNotRegex(code, r'"type": "(now|schedule)"')
+
+    def test_a_note_holds_reasons_and_only_this_brand(self):
+        a, b = (self.rows.add("brands", {"Slug": x, "Name": x.upper(), "Active": True}) for x in "ab")
+        for brand, title, why in ((a, "Too loud", "No shouting, please"), (b, "Secret plan", "Not for us")):
+            self.rows.add("briefs", {"Title": title, "Brand": [brand["id"]], "Status": "rejected", "Why not": why, "Approved at": store.now()})
+        self.rows.note("approved something", "decision", b["id"], "You")
+        for text in (context.for_model(self.rows, a), json.dumps(context.catch_up(self.rows, a, ""))):
+            self.assertIn("No shouting", text)
+            self.assertNotIn("Secret plan", text)
+            self.assertNotIn("approved something", text)
+        self.assertEqual(context.for_model(store.Rows(Path(tempfile.mkdtemp()) / "y.db"), a), "")
 
 
 class Keys(unittest.TestCase):
@@ -89,11 +101,6 @@ class Keys(unittest.TestCase):
         with self.assertRaises(Problem):
             settings.save_keys({"HUB_TOKEN": "x"})
 
-    def test_n8n_holds_no_ai_or_posting_key(self):
-        saved = json.dumps(workflow.credentials(Settings(), STATE))
-        for secret in ("secret-llm", "secret-postiz", "secret-dashboard"):
-            self.assertNotIn(secret, saved)
-
 
 class Numbers(unittest.TestCase):
     def test_totals_become_what_was_new_each_day(self):
@@ -104,20 +111,21 @@ class Numbers(unittest.TestCase):
         self.assertEqual(first, {1: 2, 2: 0})
 
 
-class Sleeping(unittest.TestCase):
+class Brain(unittest.TestCase):
     """The hub decides, a stand-in for Docker obeys, and a clock that we move ourselves."""
 
     def setUp(self):
-        for name in ("power.json", "queue.json", "wanted.json", "keeper.json"):
+        for name in ("power.json", "queue.json", "wanted.json", "keeper.json", "habits.json"):
             (config.STATE_DIR / name).unlink(missing_ok=True)
-        self.now, self.up, self.done, self.posts, self.broken = 1_800_000_000.0, {"hub", "baserow"}, [], [], False
-        settings = Settings()
-        settings.values["COMPOSE_PROFILES"] = "makers"
-        self.power = power.Power(settings, lambda: self.now)
-        self.keeper = keeper.Keeper(self.docker, lambda: self.now, lambda *_, **__: None)
+        self.now, self.up, self.done, self.posts, self.broken, self.free, self.log = 1_800_000_000.0, {"hub"}, [], [], False, 60, []
+        self.start()
+        self.keeper = keeper.Keeper(self.docker, lambda: self.now, lambda *_, **__: None, lambda: self.free)
         real = power.request
         power.request = self.postiz
         self.addCleanup(setattr, power, "request", real)
+
+    def start(self):
+        self.power = power.Power(Settings(), lambda: self.now, self.log.append)
 
     def docker(self, what, *more, timeout=0):
         if what == "ps":
@@ -133,23 +141,78 @@ class Sleeping(unittest.TestCase):
         date = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
         return {"posts": [{"publishDate": date(t), "state": s} for t, s in self.posts]}
 
-    def go(self, minutes, needs=()):
-        for _ in range(int(minutes * 2)):
-            self.now += 30
-            self.keeper.round()
-            self.power.decide(dict(needs))
-        self.keeper.round()
+    def running(self):
         return {p for p in power.PARTS if set(power.PARTS[p]["services"]) <= self.up}
+
+    def go(self, minutes, **work):
+        """Work is part=how many seconds ago it came in."""
+        for _ in range(int(minutes * 6)):
+            self.now += 10
+            self.keeper.round()
+            self.power.decide({p: {"why": "x", "first": self.now - ago, "last": self.now - ago} for p, ago in work.items()})
+        self.keeper.round()
+        return self.running()
 
     def test_only_what_is_needed_runs_and_then_sleeps(self):
         self.assertEqual(self.go(15), set())
-        self.assertEqual(self.go(2, {"makers": "x", "posting": "x"}), {"makers", "posting"})
-        self.assertEqual(self.go(2, {"workflow": "x", "posting": "x"}), {"makers", "posting", "workflow"})
-        self.assertEqual(self.go(15), set())
-        self.assertLessEqual({"hub", "baserow"}, self.up)
+        self.assertEqual(self.go(1, makers=600), {"makers"})
+        self.assertEqual(self.go(0.5), {"makers"})  # a moment, in case more comes
+        self.assertEqual(self.go(1), set())
+        self.assertIn("hub", self.up)
+        self.assertTrue(any("woke up. x" in line for line in self.log) and any("went to sleep. Nothing left" in line for line in self.log))
+
+    def test_it_collects_approvals_but_never_waits_long(self):
+        ideas = [self.now]
+        for n in range(40):  # an approval every 20 seconds
+            self.now += 10
+            ideas += [self.now] if n % 2 else []
+            self.power.decide({"makers": {"why": "x", "first": ideas[0], "last": ideas[-1]}})
+            if "makers" in self.power.awake:
+                break
+            self.assertIn("more approvals", self.power.why["makers"])
+        self.assertTrue(170 <= self.now - ideas[0] <= 190)
+
+    def test_files_first_and_then_postiz(self):
+        self.queue_is_read()
+        self.assertEqual(self.go(5, makers=100, posting=100), {"makers"})
+        self.assertIn("until all pictures", self.power.why["posting"])
+        self.assertEqual(self.go(0.4, posting=100), {"makers", "posting"})
+        self.assertEqual(self.go(2, posting=100), {"posting"})
+        self.assertEqual(self.go(2, makers=100, posting=1300), {"makers", "posting"})  # but not for ever
+
+    def test_low_memory_means_one_at_a_time(self):
+        self.free = 9
+        self.queue_is_read()
+        self.power.choose("crm", "auto")
+        self.power.holds.clear()
+        self.assertEqual(self.go(3, makers=100, crm=100), {"makers"})
+        self.assertIn("Memory is low", self.power.why["crm"])
+        self.assertEqual(self.go(3, crm=100), {"crm"})
+        self.assertEqual(self.power.stay("posting"), 120)
+
+    def test_it_learns_when_you_come_and_how_long_you_stay(self):
+        morning = datetime.fromtimestamp(self.now).astimezone().replace(hour=9, minute=5, second=0).timestamp()
+        for day in range(9):
+            for visit in range(2):
+                self.now = morning + day * 86400 + visit * 1000
+                self.power.wake("posting", you=True)
+        self.assertGreater(self.power.stay("posting"), 1000)
+        self.power.holds.clear()
+        self.queue_is_read()
+        self.now = morning + 9 * 86400 - 3600
+        self.assertEqual(self.go(1), set())
+        self.now = morning + 9 * 86400 - 600
+        self.queue_is_read()
+        self.assertEqual(self.go(1), {"posting"})
+        self.assertIn("usually", self.power.why["posting"])
+        self.start()  # and it still knows after a restart
+        self.assertGreater(self.power.stay("posting"), 1000)
+
+    def queue_is_read(self):
+        self.power.queue = {"read": self.now, "next": None, "waiting": False}
 
     def test_it_wakes_before_a_scheduled_post_and_waits_until_it_is_out(self):
-        self.go(2, {"posting": "x"})
+        self.go(2, posting=600)
         out = self.now + 3 * 3600
         self.posts = [(out, "QUEUE")]
         self.assertEqual(self.go(20), set())
@@ -160,13 +223,17 @@ class Sleeping(unittest.TestCase):
         self.posts = [(out, "PUBLISHED")]
         self.assertEqual(self.go(25), set())
 
+    def test_a_slow_computer_wakes_earlier(self):
+        self.power.habits = {"starts": {"posting": [300, 310, 290]}}
+        self.assertEqual(self.power.early(), 900)
+
     def test_when_the_schedule_cannot_be_read_postiz_stays_awake(self):
-        self.go(2, {"posting": "x"})
+        self.go(2, posting=600)
         self.broken = True
         self.assertEqual(self.go(60), {"posting"})
 
     def test_a_silent_hub_or_a_stopped_platform_changes_nothing(self):
-        self.go(2, {"posting": "x"})
+        self.go(2, posting=600)
         self.now += 600
         self.keeper.round()
         self.assertIn("postiz", self.up)
@@ -175,13 +242,14 @@ class Sleeping(unittest.TestCase):
         self.assertEqual(self.up, set())
 
     def test_off_stays_off_and_an_unknown_name_is_ignored(self):
+        self.queue_is_read()
         with self.assertRaises(Problem):
             self.power.wake("crm")
         self.power.choose("crm", "auto")
-        self.assertEqual(self.go(14), {"crm"})  # Postiz ran once to read the schedule, and sleeps again
+        self.assertEqual(self.go(14), {"crm"})
         self.power.choose("crm", "off")
-        self.assertEqual(self.go(1), set())
-        config.save_private("wanted.json", {"at": self.now, "awake": ["baserow", "../../x", "rm"]})
+        self.assertEqual(self.go(1, crm=600), set())
+        config.save_private("wanted.json", {"at": self.now, "awake": ["hub", "../../x", "rm"]})
         self.done.clear()
         self.keeper.round()
         self.assertEqual(self.done, [])
@@ -192,7 +260,7 @@ class Sleeping(unittest.TestCase):
         self.posts = [(self.now + 5 * 86400, "QUEUE")]
         self.power.choose("posting", "on")
         self.go(60)
-        self.assertLess(len(asked), 70)  # Postiz allows 90 in an hour, and the makers and n8n need some too
+        self.assertLess(len(asked), 40)  # Postiz allows 90 in an hour, and making drafts needs some too
 
 
 class Customers(unittest.TestCase):

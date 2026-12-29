@@ -145,7 +145,7 @@ def set_up(settings, brand):
 
 
 def share_problems(rows, slug):
-    """Gives Sellbird's agents the customer problems you accepted in Baserow."""
+    """Gives Sellbird's agents the customer problems you kept."""
     home = HOMES / slug
     if not home.exists():
         raise Problem(f'Run "python3 ge.py sales-setup {slug}" first.')
@@ -180,7 +180,7 @@ def receive(rows, slug, event):
         return "nothing to save"
     brand = next((b for b in rows.list("brands", Slug=slug)), None)
     if not brand:
-        raise Problem(f"The brand {slug} is not in Baserow.")
+        raise Problem(f"The brand {slug} is not known.")
     key = f"{slug}|{person['id']}"
     values = {"Name": person.get("name") or person.get("email") or "Unknown", "Company": person.get("company") or "",
               "Email": person.get("email") or "", "Stage": data.get("to") or person.get("stage") or "",

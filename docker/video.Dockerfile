@@ -1,4 +1,4 @@
-# HyperFrames makes the video and Kokoro speaks. This part holds no keys and cannot reach the internet.
+# HyperFrames makes the slides and videos, and Kokoro speaks. This part holds no keys and cannot reach the internet.
 FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg python3 python3-venv curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*

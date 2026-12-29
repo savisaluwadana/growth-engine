@@ -1,4 +1,4 @@
-"""Finds, checks and installs skills. Nothing is used until you accept it in Baserow."""
+"""Finds, checks and installs skills. Nothing is used until you accept it."""
 import json
 import os
 import re

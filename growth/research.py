@@ -124,7 +124,7 @@ def run(rows, settings, brand, mock=False, topics=None):
         raise Problem(f'Add searches under [research] in brands/{brand["slug"]}.toml first.')
     row = next((r for r in rows.list("brands", Slug=brand["slug"])), None)
     if not row:
-        raise Problem('This brand is not in Baserow yet. Run "python3 ge.py brands" first.')
+        raise Problem('This brand is not known yet. Run "python3 ge.py brands" first.')
     install_tool()
     folder = ROOT / "research-output" / brand["slug"]
     folder.mkdir(parents=True, exist_ok=True)

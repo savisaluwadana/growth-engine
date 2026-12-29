@@ -20,7 +20,7 @@ OURS = re.compile(r"\b(clip|scene|stage)\b")
 MOST_CSS, MOST_HTML = 30_000, 20_000
 LEAST, MOST = 3, 8
 
-GUIDE = """Each scene is a stage of exactly 1080 x 1920 pixels (a phone screen). You send the inside of each stage as HTML and SVG, and one CSS text for all of them.
+VIDEO_GUIDE = """Each scene is a stage of exactly 1080 x 1920 pixels (a phone screen). You send the inside of each stage as HTML and SVG, and one CSS text for all of them.
 
 Stage
 - The stage already has the brand background, text colour and font. Use var(--background), var(--text) and var(--accent), and mixes of them.
@@ -36,10 +36,29 @@ Design
 Motion
 - Use CSS @keyframes only. Animations start when their scene starts. Always add "both". Stagger things with a delay.
 - Bring everything in within 1.6 seconds, then keep something moving slowly until the end, such as a drift of 6 to 8 seconds.
-- Do not use "infinite". Do not fade anything out at the end. The next scene cuts in.
+- Do not use "infinite". Do not fade anything out at the end. The next scene cuts in."""
 
-Not allowed, and refused: scripts, links, images, files, url() except url(#name), @import, @font-face, font-family, !important, text in CSS content, backslashes in CSS, the class names clip, scene and stage.
+SLIDE_GUIDE = """Each slide is a stage of exactly 1080 x 1350 pixels. You send the inside of each stage as HTML and SVG, and one CSS text for all of them. People swipe through them.
+
+Stage
+- The stage already has the brand background, text colour and font. Use var(--background), var(--text) and var(--accent), and mixes of them.
+- The stage of slide 1 has the class s1, slide 2 has s2, and so on. Start your selectors with these when a rule is for one slide.
+- Keep all words at least 84px from every edge. Drawings may fill the whole stage.
+- Words: headlines 72 to 140px, other text at least 38px. Position things with flex, grid or absolute positions so nothing overlaps or runs out.
+
+Design
+- Show the point of each slide, do not only write it. Draw simple objects with SVG.
+- Give each slide its own layout, and let one idea, shape or object return on every slide so they feel like one set. Something may run over the edge into the next slide.
+- The first slide must stop somebody who scrolls: very big words, one strong shape.
+- These are still pictures. Do not use animations."""
+
+REFUSED = """Not allowed, and refused: scripts, links, images, files, url() except url(#name), @import, @font-face, font-family, !important, text in CSS content, backslashes in CSS, the class names clip, scene and stage.
 Never invent numbers, customers, quotes, prices or results, also not inside drawings. No emoji and no em dashes."""
+HEIGHT = {"video": 1920, "carousel": 1350, "image": 1350}
+
+
+def guide(form):
+    return (VIDEO_GUIDE if form == "video" else SLIDE_GUIDE) + "\n\n" + REFUSED
 
 
 class Cleaner(HTMLParser):
@@ -141,10 +160,10 @@ def invented(texts, known, scenes):
     return next((n for text in texts for n in numbers(text) if n not in fine), "")
 
 
-def page(design, scenes, sounds, look, length):
+def page(design, scenes, sounds, look, length, height=1920):
     """Our own page around the design. Its CSS sits in a layer, so it can never win from ours."""
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1080, height=1920">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1080, height={height}">
 <style>
 @layer base, design;
 @layer base {{
@@ -156,12 +175,12 @@ def page(design, scenes, sounds, look, length):
 @layer design {{
 {design['css']}
 }}
-html, body, #root {{ width: 1080px; height: 1920px; overflow: hidden; background: {look['background']}; }}
+html, body, #root {{ width: 1080px; height: {height}px; overflow: hidden; background: {look['background']}; }}
 #root {{ position: relative; --background: {look['background']}; --text: {look['text']}; --accent: {look['accent']}; }}
-.scene, .stage {{ position: absolute; inset: 0; width: 1080px; height: 1920px; overflow: hidden; }}
+.scene, .stage {{ position: absolute; inset: 0; width: 1080px; height: {height}px; overflow: hidden; }}
 .stage, .stage * {{ font-family: '{look['font']}', sans-serif; }}
 </style></head><body>
-<div id="root" data-composition-id="main" data-start="0" data-duration="{length:.1f}" data-width="1080" data-height="1920" data-no-timeline>
+<div id="root" data-composition-id="main" data-start="0" data-duration="{length:.1f}" data-width="1080" data-height="{height}" data-no-timeline>
 {chr(10).join(f'<section id="scene-{n}" class="clip scene" data-start="{start:.1f}" data-duration="{seconds}" data-track-index="0"><div class="stage s{n}">{inside}</div></section>'
               for n, ((start, seconds), inside) in enumerate(zip(scenes, design['scenes'], strict=True), 1))}
 {chr(10).join(sounds)}

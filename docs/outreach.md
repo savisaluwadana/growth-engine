@@ -41,7 +41,7 @@ Any other Sellbird command works the same way: `python3 ge.py sellbird <brand> <
 ## How it shares with the rest
 
 - **In:** `sales-setup` and `python3 ge.py sales-share travenzo` give the agents the customer problems you accepted for that brand.
-- **Out:** new people, replies, stages and meetings appear in the **leads** table in Baserow. Each brand's copy signs with its own key, so it can never write to another brand.
+- **Out:** new people, replies, stages and meetings appear under **Leads**. Each brand's copy signs with its own key, so it can never write to another brand.
 - **Learning:** useful replies become new findings, without names. You accept or reject them, and they can turn into posts.
 
 ## Rules to follow

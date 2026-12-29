@@ -4,6 +4,7 @@ It only knows the parts in power.py and never touches anything else in Docker. T
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +27,18 @@ def compose(*arguments, timeout=60):
     return done.stdout
 
 
+def free_memory():
+    """How much memory of this computer is free, in percent, or None when it cannot be told."""
+    try:
+        if sys.platform == "darwin":
+            said = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True, timeout=10).stdout
+            return int(re.search(r"free percentage:\s*(\d+)%", said).group(1))
+        lines = dict(line.split(":", 1) for line in open("/proc/meminfo", encoding="utf-8"))
+        return round(100 * int(lines["MemAvailable"].split()[0]) / int(lines["MemTotal"].split()[0]))
+    except (OSError, AttributeError, KeyError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
 def look(run=compose):
     """The services that run, and those that also passed their own health check."""
     up, ready = set(), set()
@@ -39,12 +52,13 @@ def look(run=compose):
 
 
 class Keeper:
-    def __init__(self, run=compose, clock=time.time, say=print):
+    def __init__(self, run=compose, clock=time.time, say=print, memory=free_memory):
+        self.memory = memory
         self.run, self.clock, self.say, self.errors, self.rest, self.ready = run, clock, say, {}, {}, ()
 
     def tell(self, ready):
         self.ready = ready
-        save_private("keeper.json", {"at": self.clock(), "ready": sorted(ready), "errors": self.errors})
+        save_private("keeper.json", {"at": self.clock(), "ready": sorted(ready), "errors": self.errors, "free": self.memory()})
 
     def round(self):
         up, ready = look(self.run)

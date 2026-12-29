@@ -1,6 +1,6 @@
 """Twenty, the customer database. Optional, and off until you switch it on.
 
-Twenty owns people, companies and deals. Baserow keeps one row per person with a name, a stage and the link, so your screens also work
+Twenty owns people, companies and deals. The hub keeps one row per person with a name, a stage and the link, so your screens also work
 while Twenty sleeps. When the two differ, Twenty wins. Each venture has its own workspace in Twenty, with its own key.
 """
 import base64

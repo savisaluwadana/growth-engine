@@ -9,7 +9,7 @@ COMMIT = "9c438d2d60bed12514023c0c6cdbcbbf07c08e88"
 TOOL = ROOT / ".tools" / "nod"
 SERVER = TOOL / "deployment" / "self-host"
 HUB = "http://hub:8090/mcp"
-# Nod meets only the hub on this network. It cannot reach Baserow, n8n or Postiz.
+# Nod meets only the hub on this network. It cannot reach Postiz or Twenty.
 EXTRA = """services:
   server:
     networks: [backend, control, outbound, growth]

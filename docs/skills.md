@@ -4,7 +4,7 @@ Skills are written instructions that make an agent better at one job. They can a
 
 1. **Find:** ask Kit in Nod, or run `python3 ge.py skills find "instagram captions"` (needs Node.js 22.20 or newer).
 2. **Check:** `python3 ge.py skills check owner/repo` scans every skill in that repo with NVIDIA's SkillSpector and adds it to the **skills** table. Without a name, it checks the two starter repos (marketing and UI/UX) and everything Kit suggested.
-3. **Decide:** read the risk and the skill itself in Baserow. Set Status to **accepted** or **rejected**.
+3. **Decide:** read the risk and the skill itself under **Data > Skills**. Choose Accept or Reject.
 4. **Install:** `python3 ge.py skills install` copies the accepted ones to `approved-skills/`, at exactly the version that was checked.
 5. **Use:** in Nod, open Settings > Skills > Import and paste the `SKILL.md`. The files also work in Claude Code.
 

@@ -1,4 +1,4 @@
-"""Settings (.env) and local state (.ge/state.json)."""
+"""Settings (.env), and the small private files in .ge."""
 import json
 import os
 import re
@@ -99,16 +99,8 @@ class Settings:
 
     # Addresses used from this computer.
     @property
-    def baserow_url(self):
-        return self.get("GE_BASEROW_URL", f"http://localhost:{self.get('BASEROW_PORT', '8085')}")
-
-    @property
     def postiz_url(self):
         return self.get("GE_POSTIZ_URL", f"http://localhost:{self.get('POSTIZ_PORT', '4007')}/api/public/v1")
-
-    @property
-    def carousel_url(self):
-        return self.get("GE_CAROUSEL_URL", f"http://localhost:{self.get('CAROUSEL_PORT', '3055')}")
 
     @property
     def render_url(self):
@@ -128,27 +120,4 @@ class Settings:
 
     @property
     def hub_url(self):
-        return f"http://localhost:{self.get('HUB_PORT', '8090')}"
-
-    # Addresses used by n8n, from inside Docker.
-    @property
-    def baserow_url_for_n8n(self):
-        return self.get("GE_BASEROW_URL", "http://baserow")
-
-    @property
-    def hub_url_for_n8n(self):
-        return self.get("GE_HUB_URL", "http://hub:8090")
-
-
-def load_state():
-    path = STATE_DIR / "state.json"
-    if not path.exists():
-        raise Problem('Baserow is not set up yet. Run "python3 ge.py setup" first.')
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def save_state(state):
-    STATE_DIR.mkdir(mode=0o700, exist_ok=True)
-    path = STATE_DIR / "state.json"
-    path.touch(mode=0o600)
-    path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        return self.get("GE_HUB_URL", f"http://localhost:{self.get('HUB_PORT', '8090')}")

@@ -1,9 +1,8 @@
-"""Checks the parts around the main workflow, with the real apps where possible.
+"""Checks pictures, videos, clips, the tools for Nod, and sales, with the real apps where possible.
 
-Real: Baserow, n8n, Open Carrusel, HyperFrames and Sellbird. Stand-ins: Postiz, the AI model and OpenShorts.
-Use a throwaway Baserow, the "n8n" command, and the two makers:
+Real: HyperFrames, the voice and Sellbird. Stand-ins: Postiz, the AI model and OpenShorts. Start the video maker first (docker/video.mjs):
 
-    GE_BASEROW_URL=... GE_CAROUSEL_URL=... GE_RENDER_URL=... python3 tests/e2e/parts.py
+    GE_RENDER_URL=http://127.0.0.1:3060 python3 tests/e2e/parts.py
 """
 import json
 import os
@@ -20,18 +19,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
-if not all(os.environ.get(k) for k in ("GE_BASEROW_URL", "GE_CAROUSEL_URL", "GE_RENDER_URL")):
+if not os.environ.get("GE_RENDER_URL"):
     sys.exit(__doc__)
 work = Path(tempfile.mkdtemp(prefix="growth-parts-"))
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
     HUB = s.getsockname()[1]
-os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_N8N_LOCAL="1",
-                  N8N_USER_FOLDER=str(work), N8N_DIAGNOSTICS_ENABLED="false", N8N_ENCRYPTION_KEY="e2e-only")
+os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 
 import fakes  # noqa: E402
-from growth import baserow, brands, hub, media, results, sales, workflow  # noqa: E402
-from growth.config import Settings, save_state  # noqa: E402
+from growth import brands, hub, media, posts, results, sales, store  # noqa: E402
+from growth.config import Settings  # noqa: E402
 
 SHOP, NEWS = {"id": "g1", "name": "Test Shop"}, {"id": "g2", "name": "Test News"}
 CHANNELS = [{"id": i, "name": i, "identifier": p, "customer": SHOP} for i, p in
@@ -58,17 +56,16 @@ def expect(name, condition, detail=""):
 
 postiz, llm, clips = fakes.postiz(CHANNELS), fakes.llm(), fakes.clips(b"\0\0\0\x18ftypmp42" + b"0" * 500)
 os.environ.update(GE_POSTIZ_URL=postiz.url, GE_CLIPS_URL=clips.url, GE_HUB_URL=f"http://127.0.0.1:{HUB}")
-(work / "env").write_text(f"BASEROW_EMAIL=parts-{os.getpid()}@example.com\nBASEROW_PASSWORD=parts-password-123\nHUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\n"
+(work / "env").write_text(f"HUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\n"
                           f"HUB_PORT={HUB}\nPOSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n")
 settings = Settings()
-state = baserow.Admin(settings).set_up()
-save_state(state)
-rows, files = baserow.Rows(settings, state), {b["slug"]: b for b in BRANDS}
+rows, files = store.Rows(), {b["slug"]: b for b in BRANDS}
 brands.sync(rows, BRANDS)
 brand = {r["Slug"]: r["id"] for r in rows.list("brands")}
-server = ThreadingHTTPServer(("127.0.0.1", HUB), hub.handler(hub.Hub()))
+the_hub = hub.Hub()
+the_hub._tools = hub.Tools(settings, rows)
+server = ThreadingHTTPServer(("127.0.0.1", HUB), hub.handler(the_hub))
 threading.Thread(target=server.serve_forever, daemon=True).start()
-workflow.install(settings, state)
 
 
 def brief(title, form, slug="test-shop", **more):
@@ -81,27 +78,35 @@ def get(row, table="briefs"):
 
 
 def go():
-    done = subprocess.run(["n8n", "execute", f"--id={workflow.WORKFLOW_ID}"], capture_output=True, text=True)
-    go.output = done.stdout + done.stderr
-    return done.returncode == 0
+    """What the hub does while Postiz is awake."""
+    go.output = ""
+
+    def say(words):
+        go.output += f"{words}\n"
+    posts.captions(settings, rows, say=say)
+    posts.deliver(settings, rows, say=say)
+    return True
 
 
 def make():
     return media.run(settings, rows, files, say=lambda t: print("   ", t[:300]))
 
 
-print("Pictures: Open Carrusel")
+print("Slides: HyperFrames, one picture for each scene")
 one = brief("Night messages", "carousel")
-expect("n8n waits until the pictures are ready", go() and not postiz.posts and get(one)["Status"]["value"] == "approved")
+expect("nothing goes to Postiz until the pictures are ready", go() and not postiz.posts and get(one)["Status"]["value"] == "approved")
 make()
 ready = get(one)
 pictures = json.loads(ready["Media"]) if (ready["Media status"] or {}).get("value") == "ready" else []
-sizes = {(int.from_bytes(d[16:20]), int.from_bytes(d[20:24])) for d in postiz.files.values()}
+shots = [(media.folder() / m["file"]).read_bytes() for m in pictures]
+sizes = {(int.from_bytes(d[16:20]), int.from_bytes(d[20:24])) for d in shots}
+expect("the files stay on this computer, and Postiz can sleep", not postiz.files)
+expect("the slides are different pictures", len(set(shots)) == len(shots))
 expect("five real PNG slides of 1080 x 1350", len(pictures) == 5 and sizes == {(1080, 1350)}, (ready["Note"], sizes))
-expect("then n8n makes the drafts", go() and get(one)["Status"]["value"] == "drafted", go.output[-900:])
+expect("then the drafts are made", go() and get(one)["Status"]["value"] == "drafted", go.output[-900:])
 by = {p["integration"]["id"]: p for p in postiz.posts}
-expect("Instagram gets all slides in order", [m["path"][-5] for m in by["ig"]["image"]] == list("12345"), by.get("ig"))
-expect("X takes four at most, so it gets the first slide", [m["path"][-5] for m in by["x"]["image"]] == ["1"])
+expect("Instagram gets all slides in order", [m["path"].split("-")[2] for m in by["ig"]["image"]] == list("12345"), by.get("ig"))
+expect("X takes four at most, so it gets the first slide", [m["path"].split("-")[2] for m in by["x"]["image"]] == ["1"])
 expect("video-only channels are left out", set(by) == {"ig", "x"}, set(by))
 if os.environ.get("KEEP"):
     for name, data in postiz.files.items():
@@ -111,7 +116,7 @@ print("Videos: HyperFrames")
 postiz.posts.clear(); postiz.files.clear()
 two = brief("Night video", "video")
 make()
-video = next(iter(postiz.files.values()), b"")
+video = next((path.read_bytes() for path in media.folder().glob("video-*.mp4")), b"")
 (work / "v.mp4").write_bytes(video)
 probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,width,height,duration", "-of", "json",
                         str(work / "v.mp4")], capture_output=True, text=True).stdout
@@ -175,14 +180,14 @@ make()
 expect("another brand in a picture is stopped", "another brand" in (get(bad)["Note"] or ""), get(bad)["Note"])
 llm.parts = None
 calls = len(llm.calls)
-right, os.environ["GE_CAROUSEL_URL"] = os.environ["GE_CAROUSEL_URL"], "http://127.0.0.1:9"
+right, os.environ["GE_RENDER_URL"] = os.environ["GE_RENDER_URL"], "http://127.0.0.1:9"
 later = brief("Later", "image", "test-news")
 broken = Settings()
 media.run(broken, rows, files, say=lambda t: None); media.run(broken, rows, files, say=lambda t: None)
 expect("a maker that is off makes the brief wait, and says why", get(later)["Status"]["value"] == "approved" and "Waiting" in get(later)["Note"])
-os.environ["GE_CAROUSEL_URL"] = right
+os.environ["GE_RENDER_URL"] = right
 make()
-expect("it finishes later, and the AI is paid once", get(later)["Media status"]["value"] == "ready" and len(llm.calls) == calls + 1, len(llm.calls) - calls)
+expect("it finishes later, and the AI is paid once for the words and once for the design", get(later)["Media status"]["value"] == "ready" and len(llm.calls) == calls + 2, len(llm.calls) - calls)
 
 print("The hub: tools for Nod")
 
@@ -273,7 +278,7 @@ published = next(c for c in rows.list("content") if c["Channel"][0]["value"] == 
 postiz.analytics[published["Postiz post ID"]] = [{"label": "Views", "data": [{"total": "900", "date": "a"}, {"total": "300", "date": "b"}]},
                                                  {"label": "Likes", "data": [{"total": "41", "date": "b"}]}]
 expect("only published posts get numbers", results.run(settings, rows) == 1 and results.run(settings, rows) == 1 and len(rows.list("results")) == 1)
-expect("Nod can read what worked", '"views": "1200"' in tool("get_results", brand="test-shop")[1] and tool("get_results", brand="test-news")[1] == "[]",
+expect("Nod can read what worked", '"views": 1200' in tool("get_results", brand="test-shop")[1] and tool("get_results", brand="test-news")[1] == "[]",
        tool("get_results", brand="test-shop")[1])
 
 print(f"\n{passed} passed, {failed} failed")

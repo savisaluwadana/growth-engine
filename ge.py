@@ -6,8 +6,8 @@ import sys
 if sys.version_info < (3, 12):
     sys.exit("Growth Engine needs Python 3.12 or newer.")
 
-from growth import ai, baserow, brands, hub, keeper, nod, research, results, sales, skills, workflow
-from growth.config import Problem, Settings, create_env, load_state, save_state
+from growth import ai, brands, hub, keeper, nod, research, results, sales, skills, store
+from growth.config import Problem, Settings, create_env
 from growth.http import HttpError, Unreachable, request, send
 
 
@@ -23,20 +23,10 @@ def cmd_init(_):
     print(f"Your .env was kept. New lines added: {', '.join(added) or 'none'}.")
 
 
-def cmd_setup(_):
-    settings = Settings()
-    try:
-        old = load_state()
-    except Problem:
-        old = None
-    save_state(baserow.Admin(settings).set_up(old))
-    print(f"Baserow is ready at {settings.baserow_url}. Sign in with BASEROW_EMAIL and BASEROW_PASSWORD from .env.")
-
-
 def cmd_brands(_):
     settings = Settings()
-    count, channels = brands.sync(baserow.Rows(settings, load_state()), brands.load())
-    print(f"Copied {count} brands and {channels} channels to Baserow.")
+    count, channels = brands.sync(store.Remote(settings), brands.load())
+    print(f"Copied {count} brands and {channels} channels to the platform.")
 
 
 def cmd_channels(_):
@@ -50,19 +40,11 @@ def cmd_channels(_):
               f'    postiz_channel_id = "{channel["id"]}"{state}')
 
 
-def cmd_install(args):
-    settings = Settings()
-    if not workflow.install(settings, load_state(), args.once):
-        return print(f'"{workflow.NAME}" is already in n8n.')
-    print(f'Installed "{workflow.NAME}" in n8n. It is switched off.\n'
-          'If n8n was already running it, run "docker compose restart n8n". Then open n8n, run it by hand, and publish it.')
-
-
 def cmd_research(args):
     settings = Settings()
-    research.run(baserow.Rows(settings, load_state()), settings, brand_file(args.brand), args.mock)
-    print("Open the evidence table in Baserow and accept or reject each one." if not args.mock else
-          "This was sample data. Delete those rows from the evidence table in Baserow.")
+    research.run(store.Remote(settings), settings, brand_file(args.brand), args.mock)
+    print("Open Research in your screens, and keep or drop each one." if not args.mock else
+          "This was sample data. Drop those findings under Research.")
 
 
 def brand_file(slug):
@@ -82,13 +64,13 @@ def cmd_power(_):
 
 def cmd_results(_):
     settings = Settings()
-    print(f"Saved results for {results.run(settings, baserow.Rows(settings, load_state()))} published posts.")
+    print(f"Saved results for {results.run(settings, store.Remote(settings))} published posts.")
 
 
 def cmd_sales_setup(args):
     settings, brand = Settings(), brand_file(args.brand)
     home = sales.set_up(settings, brand)
-    count = sales.share_problems(baserow.Rows(settings, load_state()), args.brand)
+    count = sales.share_problems(store.Remote(settings), args.brand)
     print(f"Sellbird is ready for {brand['name']} in {home.relative_to(sales.ROOT)}. It knows {count} accepted customer problems.\n"
           f"Next: connect the mailbox as described in docs/outreach.md, then run:\n  python3 ge.py sellbird {args.brand} dashboard")
     if not brand["sales"].get("warmup_started"):
@@ -96,7 +78,7 @@ def cmd_sales_setup(args):
 
 
 def cmd_sales_share(args):
-    print(f"Gave Sellbird {sales.share_problems(baserow.Rows(Settings(), load_state()), args.brand)} accepted customer problems.")
+    print(f"Gave Sellbird {sales.share_problems(store.Remote(Settings()), args.brand)} accepted customer problems.")
 
 
 def cmd_sellbird(args):
@@ -116,12 +98,12 @@ def cmd_skills(args):
             raise Problem('Say what the skill should do, for example: python3 ge.py skills find "instagram captions"')
         print(skills.find(" ".join(args.words)))
         return print("\nNothing was installed. To check one: python3 ge.py skills check owner/repo")
-    rows = baserow.Rows(Settings(), load_state())
+    rows = store.Remote(Settings())
     if args.what == "install":
         added = skills.install(rows)
         for folder in added:
             print(f"Installed {folder.relative_to(skills.ROOT)}")
-        return print("In Nod: Settings > Skills > Import, then paste the SKILL.md." if added else "No skill is marked as accepted in Baserow.")
+        return print("In Nod: Settings > Skills > Import, then paste the SKILL.md." if added else "You have not accepted a skill yet.")
     wanted = [(args.words[0], "", args.words[1] if len(args.words) > 1 else None)] if args.words else \
         [(repo, why, None) for repo, why in skills.STARTERS] + \
         [(r["Repo"], r["Why"] or "", None) for r in rows.list("skills") if not r["Commit"] and (r["Status"] or {}).get("value") == "new"]
@@ -129,7 +111,7 @@ def cmd_skills(args):
         print(repo)
         for name, level in skills.check(rows, repo, why, only):
             print(f"  {name}: {level}")
-    print("Open the skills table in Baserow, read each one, and set Status to accepted or rejected.")
+    print("Open Data > skills in your screens, read each one, and accept or reject it.")
 
 
 def cmd_check(_):
@@ -145,8 +127,8 @@ def cmd_check(_):
     def brand_files():
         return f"{len(brands.load())} files are valid"
 
-    def baserow_rows():
-        rows = baserow.Rows(settings, load_state())
+    def own_data():
+        rows = store.Remote(settings)
         return f"{len(rows.list('brands'))} brands, {len(rows.list('briefs'))} briefs"
 
     def postiz():
@@ -182,13 +164,11 @@ def cmd_check(_):
         return action
 
     step("Brand files", brand_files)
-    step("Baserow", baserow_rows)
+    step("Your data", own_data)
     step("Postiz", postiz)
     step("AI model settings", model)
     step("Hub (Nod, Sellbird and makers)", reach(f"{settings.hub_url}/health", 'Run "docker compose up -d".'))
     parts = settings.get("COMPOSE_PROFILES").split(",")
-    if "makers" in parts:
-        step("Open Carrusel (pictures)", reach(f"{settings.carousel_url}/api/brand", "It may still be starting."))
     if "clips" in parts:
         step("OpenShorts (clips)", reach(f"{settings.clips_url}/health", "It may still be starting."))
     sys.exit(1 if bad else 0)
@@ -199,10 +179,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     for name, action, text in [
         ("init", cmd_init, "create .env, or add new lines to the one you have"),
-        ("setup", cmd_setup, "create the Baserow account and tables (safe to run again)"),
         ("channels", cmd_channels, "list your Postiz channels and their IDs"),
-        ("brands", cmd_brands, "copy the brand files to Baserow"),
-        ("install", cmd_install, "put the workflow in n8n, switched off"),
+        ("brands", cmd_brands, "copy the brand files to the platform"),
         ("research", cmd_research, "search for pain points for one brand"),
         ("check", cmd_check, "check that everything is connected"),
         ("results", cmd_results, "copy views and clicks from Postiz now (the hub does it once a day)"),
@@ -223,8 +201,6 @@ def main():
             sub.add_argument("brand", help="the brand file name without .toml")
         if name == "sellbird":
             sub.add_argument("arguments", nargs=argparse.REMAINDER, help="the Sellbird command")
-        if name == "install":
-            sub.add_argument("--once", action="store_true", help="do nothing when this version is already in n8n")
         if name == "skills":
             sub.add_argument("what", choices=["find", "check", "install"])
             sub.add_argument("words", nargs="*", help="what to look for, or owner/repo")

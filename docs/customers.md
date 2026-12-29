@@ -18,11 +18,11 @@ There is no shared database. Every app keeps its own, and the hub passes on what
 | Data | Owner |
 |---|---|
 | People, companies, deals, notes | Twenty |
-| Ideas, findings, posts, results | Baserow |
+| Ideas, findings, posts, results | The hub |
 | Calendar and publishing | Postiz |
 | Outreach emails | Sellbird |
 
-Baserow keeps one row per person with the name, the stage and the link to Twenty, so your dashboard also works while Twenty sleeps. When they differ, **Twenty wins**. Email addresses are removed from Baserow after the person is in Twenty.
+The hub keeps one row per person with the name, the stage and the link to Twenty, so your dashboard also works while Twenty sleeps. When they differ, **Twenty wins**. Email addresses are removed from the hub after the person is in Twenty.
 
 ## What happens by itself
 

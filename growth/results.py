@@ -1,4 +1,4 @@
-"""Copies views, clicks and likes from Postiz to Baserow, once a day for each published post."""
+"""Copies views, clicks and likes from Postiz to our own table, once a day for each published post."""
 import json
 from datetime import date, datetime, timedelta, timezone
 

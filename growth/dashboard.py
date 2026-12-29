@@ -12,7 +12,7 @@ import time
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import unquote, urlsplit
 
-from . import ai, analytics, brands, crm, generate, mcp, power, research
+from . import ai, analytics, brands, crm, generate, mcp, media, power, research, store
 from .config import ROOT, STATE_DIR, Problem
 from .http import HttpError, request, send
 
@@ -20,7 +20,7 @@ WEB = ROOT / "web"
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css"),
          "/icons.js": ("icons.js", "text/javascript"), "/geist.woff2": ("geist.woff2", "font/woff2")}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; "
-          "img-src 'self' data: http://localhost:* https:; media-src http://localhost:* https:; "
+          "img-src 'self' data:; media-src 'self'; "
           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 DAYS = 30
 EDITABLE = {"name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts", "banned_claims", "channels", "research",
@@ -37,8 +37,7 @@ def files_of(brief):
         found = json.loads(brief["Media"] or "[]")
     except ValueError:
         return []
-    return [{"path": m["path"], "video": m["path"].split("?")[0].endswith(".mp4")} for m in found
-            if isinstance(m, dict) and str(m.get("path", "")).startswith("http")] if isinstance(found, list) else []
+    return [{"path": f"/media/{m['file']}", "video": m["file"].endswith(".mp4")} for m in found if isinstance(m, dict) and m.get("file")] if isinstance(found, list) else []
 
 
 def by_app(brief):
@@ -93,7 +92,7 @@ class Dashboard:
     def answer(self, handler, status, body, headers=(), kind="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         handler.send_response(status)
-        for name, value in {"Content-Type": kind if kind.startswith("font") else f"{kind}; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store",
+        for name, value in {"Content-Type": kind if kind.startswith(("font", "image", "video")) else f"{kind}; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store",
                             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                             "Content-Security-Policy": POLICY, **dict(headers)}.items():
             handler.send_header(name, value)
@@ -107,8 +106,27 @@ class Dashboard:
         if path in FILES:
             name, kind = FILES[path]
             return self.answer(handler, 200, (WEB / name).read_bytes(), kind=kind)
+        if path.startswith("/media/"):
+            return self.file_of(handler, path.removeprefix("/media/"))
         self.run(handler, path, None)
 
+    def file_of(self, handler, name):
+        """A finished picture or video. Browsers ask for a video in pieces."""
+        if not self.signed_in(handler):
+            return self.answer(handler, 401, {"error": "Please sign in."})
+        path = media.folder() / name
+        if not re.fullmatch(r"[a-z0-9-]+\.(png|mp4)", name) or not path.is_file():
+            return self.answer(handler, 404, {"error": "This file is not there anymore."})
+        size, kind = path.stat().st_size, "video/mp4" if name.endswith(".mp4") else "image/png"
+        wanted = re.fullmatch(r"bytes=(\d+)-(\d*)", handler.headers.get("Range") or "")
+        first, last = (int(wanted[1]), min(int(wanted[2] or size - 1), size - 1)) if wanted else (0, size - 1)
+        if first > last:
+            return self.answer(handler, 416, {"error": "Wrong piece."})
+        with path.open("rb") as file:
+            file.seek(first)
+            data = file.read(last - first + 1)
+        self.answer(handler, 206 if wanted else 200, data, {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=604800, immutable",
+                    **({"Content-Range": f"bytes {first}-{last}/{size}"} if wanted else {})}, kind)
     def post(self, handler, body):
         if not self.local(handler) or "application/json" not in (handler.headers.get("Content-Type") or ""):
             return self.answer(handler, 403, {"error": "This request is not allowed."})
@@ -166,9 +184,7 @@ class Dashboard:
         ports = STATE_DIR / "ports.json"
         return {"workspaces": out, "sales": json.loads(ports.read_text()) if ports.exists() else {}, "tools": {
             "posts": f"http://localhost:{self.hub.settings.get('POSTIZ_PORT', '4007')}",
-            "steps": f"http://localhost:{self.hub.settings.get('N8N_PORT', '5678')}",
-            "slides": f"http://localhost:{self.hub.settings.get('CAROUSEL_PORT', '3055')}",
-            "data": f"http://localhost:{self.hub.settings.get('BASEROW_PORT', '8085')}",
+            "steps": f"http://localhost:{self.hub.settings.get('N8N_PORT', '5678')}" if self.hub.power.mode("n8n") != "off" else "",
             "crm": f"http://localhost:{self.hub.settings.get('TWENTY_PORT', '3020')}" if self.hub.power.mode("crm") != "off" else ""}}
 
     def see_workspace(self, slug):
@@ -237,11 +253,33 @@ class Dashboard:
         for part in now["parts"]:
             if part["state"] in ("error", "away"):
                 add(part["name"], False, f"It did not start. {part['error']}" if part["error"] else "It does not run, or is still starting.")
-        n8n = next(p for p in now["parts"] if p["id"] == "workflow")
-        if n8n["state"] == "awake" and time.time() - self.hub.started > 600:
-            add("The n8n workflow", time.time() - (self.hub.clients.get("n8n") or {}).get("last", 0) < 86400 * 3 or not any(picked(b, "Status") == "approved" for b in self.rows.list("briefs")),
-                "n8n runs, but the workflow never looked for work. Open Workflows and publish it.")
         return out
+
+    def see_activity(self):
+        """What happened in all workspaces, newest first."""
+        names = {r["Slug"]: r["Name"] for r in self.rows.list("brands")}
+        return [{"text": e["Text"], "kind": e["Kind"], "who": e["Who"], "when": e["When"], "brand": names.get(e["Brand"][0]["value"], "") if e["Brand"] else ""}
+                for e in reversed(self.rows.list("events")[-400:])]
+
+    def see_data(self, table):
+        """Any table as plain text, for the Data page and for a CSV file."""
+        fields = [f["name"] for f in store.TABLES.get(table, [])]
+        if not fields:
+            raise Problem("There is no such table.")
+
+        def words(v):
+            return ", ".join(str(x["value"]) for x in v) if isinstance(v, list) else v["value"] if isinstance(v, dict) else "" if v is None else "yes" if v is True else "no" if v is False else str(v)
+        return {"tables": list(store.TABLES), "fields": fields, "rows": [[r["id"], *(words(r[f]) for f in fields)] for r in self.rows.list(table)]}
+
+    def do_skill(self, given):
+        """Accepts or rejects a skill that was checked."""
+        row = next((r for r in self.rows.list("skills") if r["id"] == given.get("id")), None)
+        if not row or given.get("choice") not in ("accepted", "rejected"):
+            raise Problem("Choose accept or reject.")
+        if given["choice"] == "accepted" and not row["Commit"]:
+            raise Problem(f'This skill was not checked yet. Run "python3 ge.py skills check {row["Repo"]}" first.')
+        self.rows.change("skills", row["id"], {"Status": given["choice"]})
+        return {"ok": True}
 
     def see_parts(self):
         return self.hub.power.parts()
@@ -256,7 +294,7 @@ class Dashboard:
         """You open a tool. It stays awake while you use it."""
         if part not in power.PARTS:
             raise Problem("There is no such part.")
-        return {"ready": self.hub.power.wake(part, 900 if given.get("app") else 7200), "name": power.PARTS[part]["name"], "keeper": self.hub.power.keeper() is not None}
+        return {"ready": self.hub.power.wake(part, 900 if given.get("app") else 7200, you=not given.get("again")), "name": power.PARTS[part]["name"], "starts": self.hub.power.start_time(part), "keeper": self.hub.power.keeper() is not None}
 
     def do_crm_key(self, slug, given):
         self.file(slug)
@@ -446,17 +484,21 @@ class Dashboard:
                 raise Problem("Confirm first that you may use this video.")
             if picked(row, "Format") != "clips" and not (row["Angle"] or "").strip():
                 raise Problem("Say what this post should tell people first.")
-            change = {"Status": "approved", "Note": ""}
+            change = {"Status": "approved", "Note": "", "Approved at": store.now(), "Why not": ""}
         elif choice == "reject" and status in ("draft", "error", "approved"):
-            change = {"Status": "rejected", "Note": ""}
+            why = " ".join(str(given.get("why") or "").split())[:200]
+            change = {"Status": "rejected", "Note": "", "Approved at": store.now(), "Why not": why}
         elif choice == "restore" and status == "rejected":
             change = {"Status": "draft", "Note": ""}
         elif choice == "remake" and status in ("draft", "error", "approved") and not any("/clip-" in f["path"] for f in files_of(row)):
             generate.forget(row["id"])
-            change = {"Status": "approved", "Note": "", "Media": "", "Media status": None}
+            change = {"Status": "approved", "Note": "", "Media": "", "Media status": None, "Approved at": store.now()}
         else:
             raise Problem("This idea has moved on. Reload the page.")
         self.rows.change("briefs", row["id"], change)
+        said = {"approve": "approved", "reject": "rejected", "restore": "brought back", "remake": "asked for a new version of"}[choice]
+        self.rows.note(f'{said} "{row["Title"]}"' + (f": {change['Why not']}" if change.get("Why not") else ""), "decision", row["Brand"][0]["id"], "You")
+        self.hub.bell.set()  # the hub looks at once
         return {"ok": True}
 
     def do_decide_finding(self, slug, given):

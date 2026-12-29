@@ -1,6 +1,6 @@
-"""Checks Twenty with the real Baserow. Twenty is a stand-in that follows its source code.
+"""Checks Twenty without anything else. Twenty is a stand-in that follows its source code.
 
-    GE_BASEROW_URL=... python3 tests/e2e/customers.py
+    python3 tests/e2e/customers.py
 """
 import json
 import os
@@ -14,13 +14,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
-if not os.environ.get("GE_BASEROW_URL"):
-    sys.exit(__doc__)
 work = Path(tempfile.mkdtemp(prefix="growth-crm-"))
-os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
+os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 import fakes  # noqa: E402
-from growth import baserow, brands, crm, hub, sales  # noqa: E402
-from growth.config import Problem, Settings, save_state  # noqa: E402
+from growth import brands, crm, hub, sales, store  # noqa: E402
+from growth.config import Problem, Settings  # noqa: E402
 
 passed = failed = 0
 
@@ -33,17 +31,16 @@ def expect(name, condition, detail=""):
 
 twenty = fakes.twenty()
 os.environ["GE_TWENTY_URL"] = twenty.url
-(work / "env").write_text(f"BASEROW_EMAIL=crm-{os.getpid()}@example.com\nBASEROW_PASSWORD=crm-password-123\nHUB_TOKEN=hub-key\nDASHBOARD_KEY=my-key\n")
+(work / "env").write_text(f"HUB_TOKEN=hub-key\nDASHBOARD_KEY=my-key\n")
 settings = Settings()
-state = baserow.Admin(settings).set_up()
-save_state(state)
-rows = baserow.Rows(settings, state)
+rows = store.Rows()
 brands.ROOT = work
 (work / "brands").mkdir()
 for slug, name in (("shop", "Test Shop"), ("news", "Test News")):
     brands.write({"slug": slug, "name": name, "audience": "a", "offer": "o", "tone": "t", "postiz_group": name, "active": True, "facts": [], "banned_claims": []})
 brands.sync(rows, brands.load())
 the_hub = hub.Hub()
+the_hub._tools = hub.Tools(settings, rows)
 server = ThreadingHTTPServer(("127.0.0.1", 0), hub.handler(the_hub))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 PORT, cookie = server.server_port, ""
@@ -121,9 +118,12 @@ expect("the same company is not made twice", len(one["companies"]) == 1)
 print("Needs")
 idea = lambda form, **more: rows.add("briefs", {"Title": f"A {form}", "Brand": [next(r["id"] for r in rows.list("brands") if r["Slug"] == "news")], "Angle": "x", "Status": "approved", "Format": form, **more})["id"]  # noqa: E731
 words = idea("text")
-expect("a text needs only n8n and Postiz", set(the_hub.needs()) >= {"posting", "workflow"} and "makers" not in the_hub.needs())
+expect("nothing wakes for a text while its captions are written", not {"posting", "makers"} & set(the_hub.needs()))
+rows.change("briefs", words, {"Words ready": True})
+expect("with its captions, a text needs only Postiz", "posting" in the_hub.needs() and "makers" not in the_hub.needs())
 rows.change("briefs", words, {"Status": "drafted"})
 film = idea("video")
+the_hub.power.choose("makers", "off")
 expect("a video while the maker is off says so, and does not wait for ever", not the_hub.needs().get("makers") and next(r for r in rows.list("briefs") if r["id"] == film)["Note"].startswith("Pictures and videos is switched off"))
 the_hub.power.choose("makers", "auto")
 rows.change("briefs", film, {"Status": "approved"})

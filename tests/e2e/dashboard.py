@@ -1,6 +1,6 @@
-"""Checks your own screens with a real Baserow. Postiz is a stand-in.
+"""Checks your own screens and what you can do in them. Postiz is a stand-in.
 
-    GE_BASEROW_URL=... python3 tests/e2e/dashboard.py
+    python3 tests/e2e/dashboard.py
 
 Add --stay to keep it open with sample data, to look at it in a browser.
 """
@@ -19,13 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
-if not os.environ.get("GE_BASEROW_URL"):
-    sys.exit(__doc__)
 work, PORT = Path(tempfile.mkdtemp(prefix="growth-dash-")), int(os.environ.get("DASH_PORT", "8093"))
-os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
+os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 import fakes  # noqa: E402
-from growth import baserow, brands, config, dashboard, for_n8n, hub, power  # noqa: E402
-from growth.config import Settings, save_state  # noqa: E402
+from growth import brands, config, dashboard, hub, media as files_of_ours, power, store  # noqa: E402
+from growth.config import Settings  # noqa: E402
 
 shutil.copytree(ROOT / "brands", work / "brands")
 brands.ROOT = dashboard.ROOT = work
@@ -41,26 +39,15 @@ def expect(name, condition, detail=""):
 postiz = fakes.postiz([{"id": "ig1", "name": "Travenzo shop", "identifier": "instagram", "customer": {"name": "Travenzo"}},
                        {"id": "li1", "name": "Into The Prompt", "identifier": "linkedin", "customer": {"name": "Into The Prompt"}}])
 os.environ["GE_POSTIZ_URL"] = postiz.url
-(work / "env").write_text(f"BASEROW_EMAIL=dash-{os.getpid()}@example.com\nBASEROW_PASSWORD=dash-password-123\nHUB_TOKEN=nod-key\nDASHBOARD_KEY=my-key\n"
+(work / "env").write_text(f"HUB_TOKEN=nod-key\nDASHBOARD_KEY=my-key\n"
                           f"POSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=m\nHUB_PORT={PORT}\n")
 settings = Settings()
-
-# An older table without the "rejected" choice, to check the upgrade.
-new = baserow.TABLES["briefs"][3]
-baserow.TABLES["briefs"][3] = baserow.select("Status", draft="gray", approved="blue", drafted="green", error="red")
-state = baserow.Admin(settings).set_up()
-old = dict(state["options"]["briefs"])
-baserow.TABLES["briefs"][3] = new
-state = baserow.Admin(settings).set_up(state)
-save_state(state)
-print("Setup")
-expect("an older table gets the new choice and keeps the old ones", {**old, "rejected": state["options"]["briefs"].get("rejected")} == state["options"]["briefs"]
-       and state["options"]["briefs"]["rejected"], state["options"]["briefs"])
-rows = baserow.Rows(settings, state)
+rows = store.Rows()
 brands.sync(rows, brands.load())
 ids = {r["Slug"]: r["id"] for r in rows.list("brands")}
 T, P = "travenzo", "into-the-prompt"
 the_hub = hub.Hub()
+the_hub._tools = hub.Tools(settings, rows)
 server = ThreadingHTTPServer(("127.0.0.1", PORT), hub.handler(the_hub))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 cookie = ""
@@ -96,16 +83,33 @@ see = lambda slug=T: call(f"/api/workspace/{slug}")[1]  # noqa: E731
 expect("a new idea waits for you", [b["status"] for b in see()["briefs"]] == ["draft"])
 expect("it is not in another workspace", see(P)["briefs"] == [])
 expect("another workspace cannot approve it", call(f"/api/decide-brief/{P}", {"id": one, "choice": "approve"})[0] == 400 and see()["briefs"][0]["status"] == "draft")
-rows.change("briefs", one, {"Media": json.dumps([{"id": "1", "path": "http://localhost:4007/uploads/a.png"}]), "Media status": "ready"})
-expect("finished pictures are shown", see()["briefs"][0]["files"] == [{"path": "http://localhost:4007/uploads/a.png", "video": False}])
+kept = files_of_ours.store_file("slide-1-1.png", b"picture" * 100)
+rows.change("briefs", one, {"Media": json.dumps([kept]), "Media status": "ready"})
+shown = see()["briefs"][0]["files"]
+expect("finished pictures are shown", [(f["path"], f["video"]) for f in shown] == [(f"/media/{kept['file']}", False)], shown)
+where = shown[0]["path"]
+expect("only you can open them", call(where, raw=True)[:2] == (200, b"picture" * 100) and call(where, headers={"Cookie": ""}, raw=True)[0] == 401)
+piece = call(where, headers={"Range": "bytes=7-13"}, raw=True)
+expect("a video can be read in pieces", piece[0] == 206 and piece[1] == b"picture" and piece[2]["Content-Range"] == "bytes 7-13/700", piece)
+expect("nothing else can be opened that way", {call(p, raw=True)[0] for p in ("/media/../growth.db", "/media/%2e%2e/growth.db", "/media/growth.db", "/media/")} == {404})
 call(f"/api/brief/{T}", {"id": one, "title": "Night messages", "format": "carousel", "angle": "A new angle"})
 expect("changing the words drops the old pictures", see()["briefs"][0]["files"] == [] and see()["briefs"][0]["making"])
 expect("approve works", call(f"/api/decide-brief/{T}", {"id": one, "choice": "approve"})[0] == 200 and see()["briefs"][0]["status"] == "approved")
 expect("an approved idea cannot be edited", call(f"/api/brief/{T}", {"id": one, "title": "x", "format": "text", "angle": "y"})[0] == 400)
-call(f"/api/decide-brief/{T}", {"id": one, "choice": "reject"})
+call(f"/api/decide-brief/{T}", {"id": one, "choice": "reject", "why": "Too   loud"})
 expect("reject works, and you can bring it back", see()["briefs"][0]["status"] == "rejected" and call(f"/api/decide-brief/{T}", {"id": one, "choice": "restore"})[0] == 200)
 long = call(f"/api/brief/{T}", {"title": "Talk", "format": "clips", "source_video": "https://example.com/v"})[1]["id"]
 expect("a long video needs your permission tick", call(f"/api/decide-brief/{T}", {"id": long, "choice": "approve"})[0] == 400)
+
+print("Activity and data")
+story = call("/api/activity")[1]
+expect("your choices and reasons are in the history", any(e["who"] == "You" and "Too loud" in e["text"] and e["brand"] == "Travenzo" for e in story), story[:3])
+table = call("/api/data/briefs")[1]
+expect("every table can be seen, and nothing outside them", table["fields"][0] == "Title" and any("Night messages" in row for row in table["rows"]) and call("/api/data/sqlite_master")[0] == 400)
+skill = rows.add("skills", {"Name": "s", "Repo": "a/b", "Status": "new"})["id"]
+expect("a skill that was not checked cannot be accepted", call("/api/skill", {"id": skill, "choice": "accepted"})[0] == 400)
+rows.change("skills", skill, {"Commit": "abc"})
+expect("after the check it can", call("/api/skill", {"id": skill, "choice": "accepted"})[0] == 200 and rows.list("skills")[0]["Status"]["value"] == "accepted")
 
 print("Workspaces")
 status, made = call("/api/new-workspace", {"name": "Kandy Kitchen", "audience": "Home cooks", "offer": 'Weekly "boxes"', "tone": "Warm", "look": {"background": "#123456", "accent": "#ABCDEF"}})
@@ -163,9 +167,8 @@ expect("Claude Code shows as connected", session and apps()["claude-code"]["vers
 the_hub.clients["claude-code"]["last"] -= 500
 mcp({"method": "tools/list"}, session)
 expect("each use counts as its last visit", apps()["claude-code"]["ago"] < 5)
-side = lambda path, body=None, key=for_n8n.key(settings): call(f"/for-n8n/{path}", body, {"Authorization": f"Bearer {key}", "Cookie": ""})  # noqa: E731
-expect("n8n has its own key, and the key of the AI apps does not work there", side("hello")[0] == 200 and side("hello", key="nod-key")[0] == 401 and "n8n" in apps())
-expect("n8n can only make drafts", side("postiz/posts", {"type": "now", "posts": []})[0] == 400 and side("postiz/other")[0] == 404 and not postiz.requests)
+expect("the key of the AI apps does not open your data", call(store.PATH, {"do": "list", "table": "briefs"}, {"Authorization": "Bearer nod-key", "Cookie": ""})[0] == 401
+       and call(store.PATH, {"do": "list", "table": "brands"}, {"Authorization": f"Bearer {store.key(settings)}", "Cookie": ""})[0] == 200)
 
 print("Numbers")
 channel_id = next(r["id"] for r in rows.list("channels") if r["Postiz channel ID"] == "ig1")
@@ -181,14 +184,15 @@ expect("all workspaces are compared", {v["slug"]: v["views"] for v in the_hub_nu
 print(f"\n{passed} passed, {failed} failed")
 
 if "--stay" in sys.argv:
-    media = os.environ.get("SAMPLE", "")
+    sample = Path(os.environ["SAMPLE"])  # a folder with video.mp4 and slide-1-1.png to slide-1-5.png
+    store_sample = lambda f: files_of_ours.store_file(f, (sample / f).read_bytes())  # noqa: E731
     for r in rows.list("briefs"):
         rows.change("briefs", r["id"], {"Status": "rejected"})
     rows.change("evidence", find, {"Title": "Why people leave without buying", "Summary": "They wait too long for a price.", "Platform": "reddit"})
     rows.change("leads", person, {"Name": "Second Sample", "Company": "Sample Studio", "Stage": "new"})
     def brief(title, angle, form, status="draft", note="", files=()):
         return rows.add("briefs", {"Title": title, "Angle": angle, "Format": form, "Status": status, "Note": note, "Brand": [ids[T]],
-                        "Media": json.dumps([{"id": str(i), "path": f"{media}/{f}"} for i, f in enumerate(files)]) if files else "", "Media status": "ready" if files else None})["id"]
+                        "Media": json.dumps([store_sample(f) for f in files]) if files else "", "Media status": "ready" if files else None})["id"]
     brief("Why shop owners lose orders at night", "Customers message late, get no answer and buy somewhere else. Show the first small step to fix it.", "carousel")
     brief("The three questions every customer asks", "Price, size and delivery. Answer them before anyone has to ask.", "video", files=["video.mp4"])
     brief("What happens when a customer wants a person", "Explain simply when an automatic answer should stop.", "carousel", "error", 'The carousel was stopped. It uses the banned claim "replace your staff".', ["slide-1-1.png", "slide-1-2.png", "slide-1-3.png"])
@@ -210,7 +214,7 @@ if "--stay" in sys.argv:
     for n, title in enumerate(names):
         form = ("video", "carousel", "image", "text")[n % 4]
         made = rows.add("briefs", {"Title": title, "Angle": "Sample", "Format": form, "Status": "drafted", "Brand": [ids[T]], "Media status": "ready",
-                                   "Media": json.dumps([{"id": "1", "path": f"{media}/{'video.mp4' if form == 'video' else f'slide-1-{n % 5 + 1}.png'}"}]) if form != "text" else ""})["id"]
+                                   "Media": json.dumps([store_sample("video.mp4" if form == "video" else f"slide-1-{n % 5 + 1}.png")]) if form != "text" else ""})["id"]
         for where in (channel_id, linked, fb)[:1 + n % 3]:
             item = rows.add("content", {"Key": f"s{n}:{where}", "Brand": [ids[T]], "Brief": [made], "Channel": [where], "Status": "drafted", "Postiz post ID": f"s{n}{where}"})["id"]
             total, start, strength = [0, 0, 0, 0], 62 - n * 5, chance.uniform(60, 160) * (2.4 if form == "video" else 1) * (1.5 if where == channel_id else .8)
@@ -233,13 +237,19 @@ if "--stay" in sys.argv:
     config.save_private("queue.json", {"read": time.time(), "next": time.time() + 9000, "waiting": False})
     config.save_private("power.json", {"crm": "auto"})
     the_hub.power.queue = power.read("queue.json")
+    # A normal round of work, in the words the brain really uses.
+    rows.base.execute("DELETE FROM events")
+    for kind, who, words in (("power", "The platform", 'Pictures and videos woke up. Making "The message at 11pm" and 2 more'), ("content", "Video maker", 'made the video for "The message at 11pm"'),
+                             ("content", "Video maker", 'made 5 slides for "Show the price in the post"'), ("power", "The platform", "Pictures and videos went to sleep. Nothing left to do"),
+                             ("power", "The platform", 'Postiz woke up. Putting "The message at 11pm" and 2 more in Postiz as drafts'), ("draft", "The platform", '"The message at 11pm" is in Postiz as 2 drafts'),
+                             ("power", "The platform", "Postiz went to sleep. Nothing left to do"), ("decision", "You", 'rejected "Buy now, last chance": Too salesy'), ("idea", "claude-code", 'suggested "What to say when the size is sold out"')):
+        rows.note(words, kind, ids[T] if kind != "power" else None, who)
     print("Open for looking", flush=True)
     since = {}
     while True:
         want = power.read("wanted.json").get("awake", [])
         since = {p: since.get(p, time.time()) for p in want}
-        config.save_private("keeper.json", {"at": time.time(), "errors": {}, "ready": [s for p, t in since.items() if time.time() - t > 9 for s in power.PARTS[p]["services"]]})
-        the_hub.power.used = dict.fromkeys(power.PARTS, 0)
-        the_hub.power.decide({"makers": 'Making "Five replies to keep ready"'})
+        config.save_private("keeper.json", {"at": time.time(), "errors": {}, "free": 46, "ready": [s for p, t in since.items() if time.time() - t > 9 for s in power.PARTS[p]["services"]]})
+        the_hub.power.decide({"makers": {"why": 'Making "Five replies to keep ready"', "first": 0, "last": 0}})
         time.sleep(3)
 sys.exit(bool(failed))

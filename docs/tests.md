@@ -2,75 +2,54 @@
 
 ## Already checked (29 December 2026)
 
-With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Postiz and the AI model:
+Real here: the hub, HyperFrames 0.10.81, the Kokoro voice, Sellbird 0.5.0, and Temporal 1.28.1 with Postgres. **Stand-ins:** Postiz, the AI model, Docker, OpenShorts, Twenty, OpenRouter and fal.
 
-- **Test 1:** one approved brief becomes one draft per channel
-- **Test 3:** two brands in one run, and each account gets only its own text
-- **Test 4:** Postiz goes down, or loses its answer after saving. The next run finishes the job with no duplicate
-- The 2 minute timer picks up an approved brief by itself and makes one draft
-- Banned claims, wrong groups, missing brands and refusals stop the brief with a note
-- Research results are saved once, using last30days sample data
+| Test | What it shows |
+|---|---|
+| `tests/unit` | Data, brand files, keys, and the brain with a clock that the test moves: batching, order, low memory, habits, scheduled posts, and staying awake when the schedule cannot be read |
+| `tests/e2e/brain.py` | You approve three ideas. The maker starts once, then Postiz starts once, three drafts appear, and everything sleeps. The next idea gets your reason for a rejection. |
+| `tests/e2e/run.py` | One draft per channel. Brands never mix. A lost answer or Postiz being down never makes a double. Banned claims and wrong groups are stopped. |
+| `tests/e2e/parts.py` | Five real slides of 1080 x 1350, a real video with voice and music, clips, the tools for Nod, and the real Sellbird |
+| `tests/e2e/writers.py` | A model, or an AI app without any AI key, designs slides and videos. Unsafe pages, cut off words and invented numbers are refused. `catch_up` stays inside one brand. |
+| `tests/e2e/generate.py` | Paid pictures and videos: limits, no double charge, and keys that go nowhere else |
+| `tests/e2e/customers.py` | Twenty: no doubles, no mixing of ventures, and your own changes stay. It follows the source code of version 2.76.0. |
+| `tests/e2e/dashboard.py` | Your screens: signing in, approving, files, keys, activity, data and numbers |
 
-**The added parts**, with the real Open Carrusel, HyperFrames 0.10.81, Sellbird 0.5.0 and SkillSpector 2.14.0:
+**Temporal without Elasticsearch.** The real server ran with only Postgres, with the same searches that Postiz uses. A planned post became due while the server was stopped. After the server came back, it went out once.
 
-- A carousel brief becomes five real PNG slides, and a video brief a real MP4. Both end up in the right drafts.
-- Videos have a voice, music and effects at about -16 LUFS. Each spoken line was found in its own scene. This was measured, not listened to, so play one yourself.
-- Banned claims and other brands' names are stopped in slides too
-- A long video becomes one draft brief per clip (OpenShorts was a **stand-in**)
-- When a maker is off, the brief waits, and the AI is not paid twice
-- The hub works with the official MCP client. It refuses a missing token, websites, and any try to approve something.
-- Sellbird accepts the settings with approval switched on. Its new people, replies and meetings reach the right brand, and one brand's copy cannot write to another.
-- Replies become findings without names, and results are saved once a day per post
-- An unsafe or unchecked skill is not installed
-
-**Sleeping apps and Twenty**:
-
-- With a clock that the test moves: apps sleep and wake as needed, Postiz wakes before a scheduled post and waits until it is out, and stays awake when the schedule cannot be read. Docker was a **stand-in**.
-- 25 checks for Twenty with the real Baserow (`tests/e2e/customers.py`): no doubles, no mixing of ventures, your own stages and names stay, and sample deals are left out. Twenty was a **stand-in** that follows the source code of version 2.76.0.
-
-**Who writes**, with the real Baserow, n8n and HyperFrames (`tests/e2e/writers.py`, 31 checks):
-
-- A model's design becomes a real video. A script and cut off words are refused, and after three bad tries the template is used. The model was a **stand-in**.
-- With no AI key at all, a video, slides and captions went from the MCP tools to Postiz drafts
-- The real Claude Code connected to the hub, and the official MCP client used its tools. Claude Code did **not design a video by itself** yet.
-- Paid pictures and videos: limits, no double charge, and keys that go nowhere else (`tests/e2e/generate.py`). OpenRouter and fal were **stand-ins**.
-
-**The screens and the Mac app**, on Linux:
-
-- 46 checks with the real Baserow: signing in, approving, keeping workspaces apart, settings, keys typed in the app, who is connected, and the numbers on the dashboard
-- The app opened every screen, signed itself in, and started from a fresh folder. Docker was a **stand-in** in that test.
-- The real Nod server opened inside the app, signed in, and connected to the hub
-- Pages of other tools could not use the app's controls
-- An app bundle for Apple silicon Macs could be made, but it was **not opened on a Mac**
+Sound was measured, not listened to, so play one video yourself.
 
 ## Not checked yet
 
 - Starting `compose.yaml` and building its images. The format is valid, but image downloads are blocked in the test workspace.
 - The real Postiz, a real AI model, a live last30days search and the real OpenShorts
-- The Mac app on a real Mac, Link Nod with Docker, and the Nod app connected to the same server
-- Nod's bots with a real AI model
-- Sending a real email with Sellbird
-- The helper that lets apps sleep with the real Docker, and the real Twenty with more than one workspace
-- Publishing a real post
+- The Mac app on a real Mac, Link Nod with Docker, and the free memory reading on a Mac
+- Nod's bots with a real AI model, and Claude Code designing a video by itself
+- Sleeping with the real Docker, and how much memory it saves on your Mac
+- The real Twenty with more than one workspace
+- Sending a real email, and publishing a real post
 
 ## Your turn, on your own computer
 
-1. **One draft:** approve one brief and run the workflow by hand. The draft should appear in Postiz.
-2. **Real post:** take a draft with a picture on a test account, schedule it, and see it go live.
-3. **No mix-ups:** approve one brief for each of two brands, then run once. Check every draft's account and tone.
-4. **Failure:** run `docker compose stop postiz`, approve a brief and run the workflow. It should fail. Run `docker compose start postiz`, wait until it opens, and run again. You should have exactly one draft per channel.
-5. **Carousel and video:** approve one brief of each format. Check the look and the text, and listen to the voice.
-6. **Mac app:** press Start, make a test workspace, and approve one idea from Today.
-7. **Nod:** ask Penny for one idea. It should appear in briefs as a draft.
-8. **Sellbird:** send yourself one approved email, answer it, and look for the reply in the leads table.
-9. **Sleep:** wait 10 minutes and look under Connections. Then schedule a post for 40 minutes later, and see Postiz sleep, wake and post it.
-10. **Twenty:** switch it on, connect one venture, and look for a test lead.
-11. **Results:** a day after your first real post, look in the results table.
+1. **Mac app:** press Start, make a test workspace, and add your keys under Connections.
+2. **One draft:** approve one text idea and watch **Activity**. The draft should appear in Postiz.
+3. **Several at once:** approve three pictures quickly. The video maker should start once, and Postiz after it.
+4. **Real post:** take a draft with a picture on a test account, schedule it for 40 minutes later, and see Postiz sleep, wake and post it.
+5. **No mix-ups:** approve one idea for each of two brands. Check every draft's account and tone.
+6. **Failure:** run `docker compose stop postiz` while a draft is being made. In the end you should have exactly one draft per channel.
+7. **Carousel and video:** approve one of each. Check the look and the text, and listen to the voice.
+8. **A reason:** reject an idea and say why. Look if the next ideas are better.
+9. **Nod:** ask Penny for one idea. It should appear under Ideas.
+10. **Sellbird:** send yourself one approved email, answer it, and look for the reply under Leads.
+11. **Results:** a day after your first real post, look at the dashboard.
 
 ## Run the automatic tests
 
 ```bash
 python3 -m unittest discover tests/unit
+python3 tests/e2e/run.py
+python3 tests/e2e/dashboard.py
+python3 tests/e2e/customers.py
 ```
 
-`tests/e2e/run.py` is for changes to the workflow, and `tests/e2e/parts.py` for the hub, makers and sales. Read the note at the top of each file first.
+The others need the video maker. Read the note at the top of each file first.

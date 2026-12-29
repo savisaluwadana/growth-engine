@@ -15,9 +15,8 @@ npm start
 
 To make a real app that you can keep in Applications, run `npm run build`. It appears in the `dist` folder. It is built on your own Mac and not signed by Apple, so it is for you, not for handing out.
 
-On the first screen, press **Start**. It creates your settings, starts everything in Docker, prepares Baserow and puts the workflow in n8n, switched off. After that:
+On the first screen, press **Start**. It creates your settings, and starts everything in Docker. After that:
 
-1. Open **Workflows**, create your n8n account, run "Brief to Postiz drafts" once by hand, then publish it. This is still done in n8n.
 2. Open **Posts and calendar**, create your Postiz account and connect a channel. Put it in a group with the same name as the workspace.
 3. Open **Connections**. Paste your Postiz key, and add an AI model or connect Claude Code or Codex. No file to edit and nothing to restart.
 4. Open **Settings** in the workspace and tick the channel.
@@ -33,7 +32,7 @@ On the first screen, press **Start**. It creates your settings, starts everythin
 | Results | The numbers of every post |
 | Settings | What the AI may say, channels, colours, voice, music and research |
 | Connections | AI model, Claude Code and Codex, who writes for each workspace, Postiz, and which parts are running |
-| Tools | Nod, Twenty, Postiz, Sellbird, slide editor, n8n and Baserow, in the same window |
+| Tools | Nod, Postiz, Sellbird and Twenty, in the same window |
 
 **New workspace** is in the menu at the top left. Each one is saved as a file in `brands/`. Notes you wrote in a brand file yourself are lost when you save its settings here.
 

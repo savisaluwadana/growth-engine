@@ -31,7 +31,7 @@ This way its chats are not shown in our app, because the normal Nod app keeps it
 
 It can read brands, findings, briefs, posts, results and leads. It can start research, and suggest findings, briefs and skills. Everything it adds waits for you.
 
-The hub gives it no way to accept, approve, send or publish. Keep Postiz, Baserow and Sellbird logins, and `DASHBOARD_KEY`, out of Nod, or it could reach them that way.
+The hub gives it no way to accept, approve, send or publish. Keep Postiz and Sellbird logins, and `DASHBOARD_KEY`, out of Nod, or it could reach them that way.
 
 ## Privacy
 

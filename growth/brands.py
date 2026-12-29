@@ -1,4 +1,4 @@
-"""Reads brands/*.toml, checks them, and copies them to Baserow."""
+"""Reads brands/*.toml, checks them, and copies them to the database."""
 import json
 import os
 import re
@@ -147,7 +147,7 @@ def check(brand, file_name):
 
 
 def sync(rows, brands):
-    """Files win over Baserow for brands and channels. Removed ones are switched off, never deleted."""
+    """Files win over the database for brands and channels. Removed ones are switched off, never deleted."""
     known = {r["Slug"]: r for r in rows.list("brands")}
     channels = {r["Key"]: r for r in rows.list("channels")}
     keep_brands, keep_channels = set(), set()

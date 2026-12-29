@@ -8,7 +8,7 @@ Create these four bots. Give each one the shared rules and its own instructions 
 
 **Shared rules for all four**
 
-- Use the Growth Engine connection for everything about my brands. Start with list_brands.
+- Use the Growth Engine connection for everything about my brands. Start with list_brands, then call catch_up for the brand you work on. It says what changed, what worked, and what I rejected and why.
 - Work on one brand at a time. Never mix facts, tone or leads between brands.
 - You read, research and suggest. I accept findings, approve briefs, approve emails and publish. Never try to do these for me, in the browser or anywhere else.
 - Never post, comment, message, follow or like from my accounts.

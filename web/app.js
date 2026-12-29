@@ -73,8 +73,8 @@ function mark(space) {
 
 // ---- Side panel ----
 
-const VIEWS = [['today', 'Dashboard'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings'], ['connections', 'Connections']];
-const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sales', 'Sales emails'], ['crm', 'Customers'], ['slides', 'Slide editor'], ['steps', 'Workflows'], ['data', 'All data']];
+const VIEWS = [['today', 'Dashboard'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings'], ['activity', 'Activity'], ['tables', 'Data'], ['connections', 'Connections']];
+const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sales', 'Sales emails'], ['crm', 'Customers'], ['steps', 'n8n']];
 
 function rail(open) {
   const space = spaces.find((s) => s.slug === slug);
@@ -87,9 +87,9 @@ function rail(open) {
   $('rail').replaceChildren(
     app ? h('div', { class: 'drag' }) : '',
     h('button', { type: 'button', class: 'switch', popovertarget: 'menu', 'aria-label': `Workspace: ${space.name}. Change it` }, mark(space), h('b', {}, space.name), icon('switch')), menu,
-    h('ul', {}, VIEWS.slice(0, -1).map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
-    h('div', {}, h('div', { class: 'group' }, 'All workspaces'), h('ul', {}, link('connections', 'Connections', 0, !open && view === 'connections', () => go(slug, 'connections')))),
-    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.filter(([id]) => id !== 'crm' || tools.crm).map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
+    h('ul', {}, VIEWS.slice(0, -3).map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
+    h('div', {}, h('div', { class: 'group' }, 'All workspaces'), h('ul', {}, VIEWS.slice(-3).map(([id, label]) => link(id, label, 0, !open && id === view, () => go(slug, id))))),
+    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.filter(([id]) => !['crm', 'steps'].includes(id) || tools[id]).map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
     h('div', { class: 'foot', role: 'group', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this computer']].map(([id, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(theme === id), onclick() {
       theme = id;
       try { localStorage.setItem('theme', id); } catch { /* fine */ }
@@ -107,23 +107,23 @@ function openTool(id) {
 }
 
 // These tools sleep when nobody needs them. While you look at one inside the app, it stays awake.
-const PART = { posts: 'posting', steps: 'workflow', slides: 'makers', crm: 'crm' };
+const PART = { posts: 'posting', steps: 'n8n', crm: 'crm' };
 let using = 0;
 function showTool(id, address) {
   clearInterval(using);
   if (!app) return window.open(address, '_blank', 'noopener');
   app.open(id, slug); rail(id);
-  if (PART[id]) using = setInterval(() => api(`wake/${PART[id]}`, { app: true }).catch(() => {}), 300000);
+  if (PART[id]) using = setInterval(() => api(`wake/${PART[id]}`, { app: true, again: true }).catch(() => {}), 300000);
 }
 
 /** Shown while a sleeping tool wakes up. It opens by itself when it is ready. */
 function starting(id, address, now) {
   app?.close(); clearTimeout(timer);
-  const place = h('div', { class: 'wake' }, h('h1', {}, `${now.name} is waking up`), h('p', {}, 'It slept to keep your memory free. This usually takes a minute. The very first time it also has to download.'), h('div', { class: 'load', role: 'progressbar', 'aria-label': 'Starting' }, h('i')), button('Go back', () => load()));
+  const place = h('div', { class: 'wake' }, h('h1', {}, `${now.name} is waking up`), h('p', {}, `It slept to keep your memory free. It usually needs ${now.starts < 90 ? `about ${Math.max(5, Math.round(now.starts / 5) * 5)} seconds` : `about ${Math.round(now.starts / 60)} minutes`}. The very first time it also has to download.`), h('div', { class: 'load', role: 'progressbar', 'aria-label': 'Starting' }, h('i')), button('Go back', () => load()));
   $('page').replaceChildren(place); rail(id);
   const look = async () => {
     if (!place.isConnected) return;
-    const next = await api(`wake/${PART[id]}`, { app: Boolean(app) }).catch(() => null);
+    const next = await api(`wake/${PART[id]}`, { app: Boolean(app), again: true }).catch(() => null);
     if (!place.isConnected) return;
     if (!next?.ready) return setTimeout(look, 3000);
     if (app) { load().then(() => showTool(id, address)); return; }
@@ -155,6 +155,8 @@ async function load() {
   rail();
   if (view === 'settings') return settings();
   if (view === 'connections') return connections();
+  if (view === 'activity') return activity();
+  if (view === 'tables') return tables();
   data = await api(`workspace/${slug}`);
   draw();
   // Look again while something is being made, but never while you are typing.
@@ -186,18 +188,27 @@ const STATUS = { draft: 'Waiting for you', approved: 'Being made', drafted: 'In 
 const media = (file, controls) => (file.video ? h('video', { src: file.path + (controls ? '' : '#t=2'), controls, preload: 'metadata', muted: !controls, playsinline: true })
   : h('img', { src: file.path, alt: 'Slide', loading: 'lazy' }));
 
-async function decide(brief, choice, done) {
-  await api(`decide-brief/${slug}`, { id: brief.id, choice });
+async function decide(brief, choice, done, why) {
+  await api(`decide-brief/${slug}`, { id: brief.id, choice, why });
   $('dialog').close();
   toast(done);
   await load();
+}
+
+/** A reason is optional, but the AI reads it before it writes again. */
+function reject(b) {
+  const why = text('why', 'What is wrong with it?', '', 'You can leave this empty. The AI reads it before it writes the next one.', { maxlength: 200, autocomplete: 'off' });
+  dialog('Reject this idea', false, h('form', { async onsubmit(event) {
+    event.preventDefault();
+    try { await decide(b, 'reject', 'Rejected.', event.currentTarget.elements.why.value); } catch (error) { toast(error.message); }
+  } }, h('p', {}, b.title), why, h('div', { class: 'end' }, button('Cancel', () => $('dialog').close()), h('button', { class: 'button main' }, 'Reject'))));
 }
 
 function ideaButtons(b, small) {
   const out = [];
   if (['draft', 'error', 'rejected'].includes(b.status)) out.push(button('Approve', () => decide(b, 'approve', 'Approved. It is being made now.'), b.status !== 'rejected'));
   if (['draft', 'error'].includes(b.status)) out.push(button('Edit', () => editIdea(b)));
-  if (['draft', 'error', 'approved'].includes(b.status)) out.push(button('Reject', () => decide(b, 'reject', 'Rejected.'), small ? 'plain' : ''));
+  if (['draft', 'error', 'approved'].includes(b.status)) out.push(button('Reject', () => reject(b), small ? 'plain' : ''));
   if (b.status === 'rejected') out.push(button('Bring back', () => decide(b, 'restore', 'Back in your list.')));
   if (small && b.status === 'drafted') out.push(button('Look', () => look(b)), button('Open in Postiz', () => openTool('posts'), 'plain'));
   return out;
@@ -522,7 +533,7 @@ async function settings() {
       choose('music', 'Music in videos', [...new Set([...music, sound.music])].map((m) => [m, m === 'none' ? 'No music' : m.replace(/^./, (c) => c.toUpperCase())]), sound.music)),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'effects', checked: sound.effects }), 'Soft sound when the scene changes')),
   panel('Who does the work', 'You approve the ideas and publish the drafts, whoever writes.', choose('writer', 'Who writes the posts', Object.entries(WRITERS), b.ai?.writer || 'model'),
-    choose('video_design', 'How videos look', [['ai', 'Designed for each idea'], ['template', 'Always the simple brand template']], b.ai?.video_design || 'ai')),
+    choose('video_design', 'How slides and videos look', [['ai', 'Designed for each idea'], ['template', 'Always the simple brand template']], b.ai?.video_design || 'ai')),
   panel('Extra: paid AI pictures and videos', 'Used only for ideas where you choose them.', text('limit', 'Most to spend each month, in US dollars', b.ai?.monthly_limit ?? usual,
     `${spent ? `${dollars(spent.cost)} used this month. ` : ''}Write 0 to switch it off. The last piece can go a little over the limit.`, { type: 'number', min: 0, max: 1000, step: '0.5' })),
   panel('Research', 'Where to look for customer problems.', area('searches', 'Usual topics, one per line, five at most', (b.research?.searches || []).join('\n')),
@@ -629,7 +640,7 @@ const lamp = (good, words) => h('span', { class: `state ${good ? 'drafted' : 'of
 /** The AI apps that have been here through MCP. Claude Code and Codex are always listed, so you can connect them. */
 function appsSeen(all) {
   const known = Object.entries(APPS).map(([id, [name, test]]) => ({ id, name, seen: all.apps.filter((a) => test.test(a.name)).sort((a, b) => a.ago - b.ago)[0] }));
-  const others = all.apps.filter((a) => a.name !== 'n8n' && !Object.values(APPS).some(([, test]) => test.test(a.name))).map((a) => ({ name: a.name, seen: a }));
+  const others = all.apps.filter((a) => !Object.values(APPS).some(([, test]) => test.test(a.name))).map((a) => ({ name: a.name, seen: a }));
   return [...known, ...others];
 }
 
@@ -753,14 +764,14 @@ async function connections() {
   showParts(parts);
   $('page').replaceChildren(head('Connections', 'Everything the platform uses, for all your workspaces. Keys are saved only on this computer.'),
     h('div', { class: 'panels' },
-      panel('AI model', 'Writes posts and designs videos by itself, day and night.', folded(all.model_ready, `Connected to ${all.words}`, () => modelForm(all))),
+      panel('AI model', 'Writes posts and designs slides and videos by itself, day and night.', folded(all.model_ready, `Connected to ${all.words}`, () => modelForm(all))),
       panel('AI apps', 'Claude Code and Codex work through MCP with your own plan, so they need no AI key. They work when you ask them.', h('div', { class: 'rows' }, appsSeen(all).map((a) => h('div', { class: 'row' },
         h('div', {}, h('h3', {}, a.name), lamp(a.seen, a.seen ? `Connected, last used ${since(a.seen.ago)}` : 'Not connected')), a.id ? button(a.seen ? 'Connect again' : 'Connect', () => connectApp(a.id, a.name), !a.seen && !all.model_ready) : null))),
       h('div', { class: 'does' }, button([icon('plus'), 'Another MCP app'], () => connectApp('other', 'another app')))),
       panel('Who writes for each workspace', 'Everything becomes a draft, whoever writes it.', h('div', { class: 'rows' }, all.writers.map((w) => writerChoice(all, w)))),
       panel('Posting', 'Postiz puts the drafts on your calendar.', folded(all.has.postiz, 'Connected', () => keyForm('Postiz key', 'In Postiz: Settings, Developers, Public API.', 'postiz-key', all.has.postiz, (r) => `Connected. ${r.channels} ${r.channels === 1 ? 'channel' : 'channels'} found.`, h('button', { type: 'button', class: 'text', onclick: () => openTool('posts') }, 'Open Postiz')))),
       panel('Search on X', 'Optional. Reddit, YouTube, Hacker News and GitHub work without a key.', folded(all.has.x, 'Connected', () => keyForm('X API token', 'The bearer token of the official X API.', 'x-key', all.has.x, () => 'Saved.'))),
-      panel('Apps on this computer', 'They sleep until something needs them, and then start by themselves. Baserow and the hub always run.', parts),
+      panel('Apps on this computer', 'They sleep until something needs them, and then start by themselves. Only the small hub always runs. Activity shows what it did and why.', parts),
       panel('Customers in Twenty', 'A full customer database with companies and deals. Each venture has its own workspace.', customersIn(all)),
       h('details', { class: 'panel extra', open: Boolean(extra) }, h('summary', {}, h('h2', {}, 'Extra: paid AI pictures and videos'), h('p', {}, 'For realistic pictures and film. Switched off until you give a workspace a monthly limit in its settings.')),
         h('div', { class: 'fields' }, h('h3', {}, 'OpenRouter key'), h('div', { class: 'search near' }, key, button('Save key', async () => { await api('openrouter-key', { key: key.value }); toast('Saved.'); await load(); })),
@@ -769,6 +780,52 @@ async function connections() {
             button('Remove', async () => { await api('disconnect', { id: c.id }); toast('Removed.'); await load(); }, 'plain')))) : null,
           h('div', { class: 'does' }, button([icon('plus'), 'Add an MCP connection'], addConnection)),
           used.length ? [h('h3', {}, 'Spent this month'), h('div', { class: 'rows' }, used.map((x) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, x.name), h('p', {}, `${x.pieces} made${x.unpriced ? `, ${x.unpriced} without a known price` : ''}`)), h('b', {}, dollars(x.cost)))))] : null))));
+}
+
+// ---- Activity: what the platform decided, and why ----
+
+let kinds = 'all';
+const KINDS = { all: 'Everything', decision: 'Your choices', content: 'Made', power: 'Sleep and wake' };
+const inKind = (e) => kinds === 'all' || e.kind === kinds || (kinds === 'content' && ['idea', 'draft', 'research'].includes(e.kind));
+
+async function activity() {
+  const [events, now] = await Promise.all([api('activity'), api('parts')]);
+  if (view !== 'activity') return;
+  const awake = now.parts.filter((p) => ['awake', 'starting'].includes(p.state)), day = (when) => new Date(when).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const shown = events.filter(inKind).slice(0, 150), days = [...new Set(shown.map((e) => day(e.when)))];
+  $('page').replaceChildren(head('Activity', 'What happened in all your workspaces, and why something runs or sleeps.'),
+    h('section', {}, h('h2', {}, 'Now'), h('div', { class: 'rows' },
+      now.parts.filter((p) => p.mode !== 'off').map((p) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, p.name), p.why || p.error ? h('p', {}, p.error || p.why) : null), h('span', { class: `state ${STATE[p.state][1]}` }, STATE[p.state][0])))),
+      h('p', { class: 'soft gap' }, now.free === null || now.free === undefined ? 'The helper on your computer is not running, so nothing can sleep. Start the platform with the Mac app.'
+        : `${now.free}% of your memory is free. ${now.tight ? 'That is low, so only one heavy part runs at a time and it sleeps sooner.' : awake.length ? 'That is enough to work normally.' : 'Everything heavy is asleep.'}`)),
+    h('div', { class: 'tabs' }, Object.entries(KINDS).map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(kinds === id), onclick() { kinds = id; activity(); } }, label))),
+    ...(days.length ? days.map((d) => h('section', {}, h('h2', {}, d), h('div', { class: 'rows log' }, shown.filter((e) => day(e.when) === d).map((e) => h('div', { class: 'row' },
+      h('time', {}, new Date(e.when).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })), h('p', {}, e.kind === 'power' ? e.text : [h('b', {}, e.who), ` ${e.text}`], e.brand ? h('span', { class: 'soft' }, e.brand) : null))))))
+      : [nothing('Nothing happened yet. Approve an idea and watch it here.')]));
+  timer = setTimeout(() => view === 'activity' && !document.querySelector('dialog[open]') && activity().catch(() => {}), 10000);
+}
+
+// ---- Data: every table as it is, and a CSV file of it ----
+
+let table = 'briefs';
+const TABLE = { brands: 'Workspaces', channels: 'Channels', evidence: 'Findings', briefs: 'Ideas', content: 'Captions', results: 'Results', leads: 'Leads', skills: 'Skills', spending: 'Spending', events: 'Activity' };
+
+async function tables() {
+  const all = await api(`data/${table}`);
+  if (view !== 'tables') return;
+  const save = () => {
+    // A cell that starts like a formula gets a quote in front, so a spreadsheet never runs it.
+    const cell = (v) => `"${String(v).replace(/^([=+\-@\t\r])/, "'$1").replaceAll('"', '""')}"`;
+    const file = URL.createObjectURL(new Blob(['\ufeff', [['Number', ...all.fields], ...all.rows].map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+    h('a', { href: file, download: `growth-engine-${table}.csv` }).click();
+    setTimeout(() => URL.revokeObjectURL(file), 10000);
+  };
+  const at = all.fields.indexOf('Status') + 1;
+  const judge = (row, choice, done) => button(done, async () => { await api('skill', { id: row[0], choice }); toast('Saved.'); await tables(); }, choice === 'accepted' ? '' : 'plain');
+  $('page').replaceChildren(head('Data', 'Everything the platform knows, in one small file on this computer. A copy is kept for each of the last 14 days.', button('Download as CSV', save)),
+    h('div', { class: 'tabs' }, all.tables.map((id) => h('button', { type: 'button', 'aria-pressed': String(table === id), onclick() { table = id; tables().catch((error) => toast(error.message)); } }, TABLE[id] || id))),
+    all.rows.length ? h('div', { class: 'rows sheet', tabindex: 0, role: 'region', 'aria-label': TABLE[table] }, h('table', {}, h('thead', {}, h('tr', {}, table === 'skills' ? h('th', {}, 'Your choice') : null, all.fields.map((f) => h('th', { scope: 'col' }, f)))),
+      h('tbody', {}, [...all.rows].reverse().slice(0, 300).map((row) => h('tr', {}, table === 'skills' ? h('td', {}, row[at] === 'accepted' ? judge(row, 'rejected', 'Reject') : [judge(row, 'accepted', 'Accept'), judge(row, 'rejected', 'Reject')]) : null, row.slice(1).map((v) => h('td', { title: String(v).slice(0, 1000) }, String(v).slice(0, 160)))))))) : nothing('This table is still empty.'));
 }
 
 function signIn() {

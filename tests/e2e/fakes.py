@@ -115,7 +115,7 @@ class LlmHandler(Handler):
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
         if "You test a connection" in system:
             return self.answer(200, {"choices": [{"message": {"content": "ready"}}]})
-        if "You are a motion designer" in system:
+        if " designer" in system.split("\n")[0][:120]:
             if self.server.fake.design:
                 return self.answer(200, {"choices": [{"message": {"content": self.server.fake.design.pop(0)}}]})
             scenes = json.loads(user[:user.rindex("}\n\nYour last answer")] + "}" if "Your last answer" in user else user)["scenes"]

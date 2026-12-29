@@ -1,26 +1,13 @@
-# Growth Engine: Baserow (ideas), n8n (workflow), Postiz (drafts and posting), the hub, and the picture and video makers.
+# Growth Engine. The core: the hub (your data, screens and all the thinking), the picture and video maker, and Postiz with its three helpers.
+# Only the hub always runs. The rest sleeps until it is needed. Optional parts have a "profiles" line, and you switch them on in your screens.
 # Sellbird and Nod run next to this, as their own apps. See docs/outreach.md and docs/nod.md.
 # Every port is bound to 127.0.0.1, so nothing here is open to the internet.
 name: growth-engine
 
 services:
-  baserow:
-    image: baserow/baserow:3.0.2
-    restart: unless-stopped
-    environment:
-      BASEROW_PUBLIC_URL: http://localhost:${BASEROW_PORT:-8085}
-      # Lets n8n reach Baserow by its service name.
-      BASEROW_EXTRA_PUBLIC_URLS: http://baserow
-      BASEROW_AMOUNT_OF_WORKERS: "1"
-      BASEROW_RUN_MINIMAL: "yes"
-      BASEROW_TRIGGER_SYNC_TEMPLATES_AFTER_MIGRATION: "false"
-    ports:
-      - "127.0.0.1:${BASEROW_PORT:-8085}:80"
-    volumes:
-      - baserow-data:/baserow/data
-    networks: [app]
-
+  # Only for extra workflows of your own. The platform does not need it.
   n8n:
+    profiles: [n8n]
     image: docker.n8n.io/n8nio/n8n:2.50.20
     restart: unless-stopped
     environment:
@@ -121,22 +108,20 @@ services:
     image: temporalio/auto-setup:1.28.1
     restart: unless-stopped
     environment:
+      # It keeps its own two databases on the same Postgres server as Postiz. It needs no Elasticsearch: Postgres does the searching.
       DB: postgres12
       DB_PORT: "5432"
-      POSTGRES_USER: temporal
-      POSTGRES_PWD: temporal
-      POSTGRES_SEEDS: temporal-db
+      POSTGRES_USER: postiz
+      POSTGRES_PWD: ${POSTIZ_DB_PASSWORD}
+      POSTGRES_SEEDS: postiz-db
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
-      ENABLE_ES: "true"
-      ES_SEEDS: temporal-search
-      ES_VERSION: v7
+      ENABLE_ES: "false"
       TEMPORAL_NAMESPACE: default
     volumes:
       - ./temporal:/etc/temporal/config/dynamicconfig:ro
     networks: [postiz]
     depends_on:
-      temporal-db: { condition: service_healthy }
-      temporal-search: { condition: service_healthy }
+      postiz-db: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
       interval: 10s
@@ -144,52 +129,14 @@ services:
       retries: 20
       start_period: 30s
 
-  temporal-db:
-    image: postgres:16
-    restart: unless-stopped
-    environment:
-      # Only reachable inside the private "postiz" network.
-      POSTGRES_USER: temporal
-      POSTGRES_PASSWORD: temporal
-    volumes:
-      - temporal-db:/var/lib/postgresql/data
-    networks: [postiz]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U temporal"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  temporal-search:
-    image: elasticsearch:7.17.27
-    restart: unless-stopped
-    environment:
-      discovery.type: single-node
-      ES_JAVA_OPTS: -Xms256m -Xmx256m
-      xpack.security.enabled: "false"
-      cluster.routing.allocation.disk.threshold_enabled: "true"
-      cluster.routing.allocation.disk.watermark.low: 512mb
-      cluster.routing.allocation.disk.watermark.high: 256mb
-      cluster.routing.allocation.disk.watermark.flood_stage: 128mb
-    volumes:
-      - temporal-search:/usr/share/elasticsearch/data
-    networks: [postiz]
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 12
-      start_period: 60s
-
   # Joins the parts together. Nod and Sellbird on your computer reach it on 127.0.0.1.
   hub:
     build: { context: ., dockerfile: docker/hub.Dockerfile }
     restart: unless-stopped
     user: "${GE_UID:-1000}:${GE_GID:-1000}"
     environment:
-      GE_BASEROW_URL: http://baserow
+      GE_DATA: /data
       GE_POSTIZ_URL: http://postiz:5000/api/public/v1
-      GE_CAROUSEL_URL: http://carousel:3000
       GE_RENDER_URL: http://video:3060
       GE_CLIPS_URL: http://openshorts:8000
       GE_TWENTY_URL: http://twenty:3000
@@ -206,6 +153,8 @@ services:
       - ./brands:/app/brands
       - ./music:/app/music:ro
       - ./research-output:/app/research-output
+      # Your data and finished files. A copy of the data goes to .ge/backups every day.
+      - hub-data:/data
     networks: [app, makers, video, agents, crm]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
@@ -213,21 +162,8 @@ services:
       timeout: 5s
       retries: 5
 
-  # Pictures and carousels. Open http://localhost:3055 to edit a carousel by hand.
-  carousel:
-    profiles: [makers]
-    build: { context: ., dockerfile: docker/carousel.Dockerfile }
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${CAROUSEL_PORT:-3055}:3000"
-    volumes:
-      - carousel-data:/app/data
-      - carousel-uploads:/app/public/uploads
-    networks: [makers]
-
   # Videos with HyperFrames. Its network has no internet access.
   video:
-    profiles: [makers]
     build: { context: ., dockerfile: docker/video.Dockerfile }
     restart: unless-stopped
     init: true
@@ -338,21 +274,17 @@ networks:
   makers:
   video:
     internal: true
-  # Only the hub and Nod's server meet here, so Nod cannot reach Baserow, n8n or Postiz.
+  # Only the hub and Nod's server meet here, so Nod cannot reach Postiz or Twenty.
   agents:
     name: growth-engine-agents
 
 volumes:
-  baserow-data:
+  hub-data:
   n8n-data:
   postiz-config:
   postiz-uploads:
   postiz-db:
   postiz-redis:
-  temporal-db:
-  temporal-search:
-  carousel-data:
-  carousel-uploads:
   clips-output:
   clips-models:
   twenty-db:

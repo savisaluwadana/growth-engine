@@ -8,7 +8,7 @@ The easy way is **New workspace** in the [Mac app](mac-app.md). By hand:
 4. Run `python3 ge.py channels` and copy the IDs into the file.
 5. Run `python3 ge.py brands`, then `python3 ge.py check`. The hub reads the files by itself.
 
-Edit brands in these files, not in Baserow. The files win each time you run `ge.py brands`. A brand or channel you remove is switched off in Baserow, never deleted.
+Edit brands in **Settings**, or in these files and then run `python3 ge.py brands`. A brand or channel you remove is switched off, never deleted.
 
 Supported now: instagram, instagram-standalone, facebook, linkedin, linkedin-page, threads, x, bluesky and mastodon. For videos also youtube and tiktok.
 

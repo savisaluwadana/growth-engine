@@ -1,8 +1,9 @@
 // POST /speak with lines of text, and get spoken audio back.
 // POST /look with a page without sound, and get its problems and one sheet of still pictures.
+// POST /slides with a page that shows one slide per second, and get a PNG of each.
 // POST /render with an HTML page and its sounds, and get an MP4 back. One job at a time.
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -81,9 +82,12 @@ const look = (job) => inFolder(async (folder) => {
   });
   const found = Object.values(report).flatMap((part) => part?.findings || []);
   // Words that are cut off or cannot be read must be fixed. Words close to the buttons of an app are only a hint.
-  const lost = (f) => (f.code === 'outside_safe_zone' && f.rect && (f.rect.left < 40 || f.rect.right > 1040 || f.rect.top < 130 || f.rect.bottom > 1720))
+  const tall = job.height !== 1350;
+  // A slide is on screen for one second here, so words outside its edge are only called "info". On a picture they are always wrong.
+  const lost = (f) => (!tall && f.code === 'canvas_overflow') || (f.code === 'outside_safe_zone' && f.rect && (f.rect.left < 40 || f.rect.right > 1040 || f.rect.top < (tall ? 130 : 40) || f.rect.bottom > (tall ? 1720 : 1310)))
     || Number(/^Contrast is ([\d.]+):1/.exec(f.message)?.[1] ?? 9) < 2.5;
   const say = (level) => [...new Set(found.filter((f) => (f.severity === 'error' || lost(f) ? 'error' : f.severity) === level && f.code !== 'nested_structure_needs_subcomposition')
+    .filter((f) => tall || level === 'error')
     .map((f) => `${f.selector ? `${f.selector}: ` : ''}${f.message}${f.fixHint ? ` ${f.fixHint}` : ''}`.slice(0, 400)))].slice(0, 12);
   const shots = join(folder, 'shots');
   await run(cli, ['snapshot', folder, '--at', at, '--no-end', '--no-browser-gpu', '-o', shots], '', 3);
@@ -93,9 +97,24 @@ const look = (job) => inFolder(async (folder) => {
   return JSON.stringify({ errors: say('error'), hints: say('warning'), sheet: (await readFile(sheet)).toString('base64') });
 });
 
+const slides = (job) => inFolder(async (folder) => {
+  if (!Number.isInteger(job.count) || job.count < 1 || job.count > 10) throw new Error('Wrong number of slides.');
+  await mkdir(join(folder, 'assets'));
+  await writeFile(join(folder, 'index.html'), job.html);
+  for (const [name, data] of Object.entries(job.files || {})) {
+    if (!/^picture-\d+\.(png|jpg|webp)$/.test(name)) throw new Error('Wrong file name.');
+    await writeFile(join(folder, 'assets', name), Buffer.from(data, 'base64'));
+  }
+  const shots = join(folder, 'shots');
+  await run(cli, ['snapshot', folder, '--at', Array.from({ length: job.count }, (_, n) => n + 0.5).join(','), '--no-end', '--no-browser-gpu', '-o', shots], '', 5);
+  const names = (await readdir(shots)).filter((n) => /^frame-.*\.png$/.test(n)).sort();
+  if (names.length !== job.count) throw new Error(`There are ${names.length} pictures instead of ${job.count}.`);
+  return JSON.stringify({ slides: await Promise.all(names.map(async (n) => (await readFile(join(shots, n))).toString('base64'))) });
+});
+
 createServer((request, response) => {
   if (request.method === 'GET' && request.url === '/health') return response.end('ok');
-  const work = request.method === 'POST' && { '/render': render, '/speak': speak, '/look': look }[request.url];
+  const work = request.method === 'POST' && { '/render': render, '/speak': speak, '/look': look, '/slides': slides }[request.url];
   if (!work) return response.writeHead(404).end();
   const parts = [];
   let size = 0;

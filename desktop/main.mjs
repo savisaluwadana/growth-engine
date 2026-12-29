@@ -1,4 +1,4 @@
-// Growth Engine for the Mac: one window for your workspaces, Nod, Postiz, Sellbird, n8n and Baserow.
+// Growth Engine for the Mac: one window for your workspaces, Nod, Postiz and Sellbird.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView } from 'electron';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -78,7 +78,7 @@ function salesPort(slug) {
 function address(tool, slug) {
   if (tool === 'chat') return nod();
   if (tool === 'sales') return salesPort(slug) ? `http://127.0.0.1:${salesPort(slug)}` : '';
-  const known = { posts: ['POSTIZ_PORT', '4007'], steps: ['N8N_PORT', '5678'], slides: ['CAROUSEL_PORT', '3055'], data: ['BASEROW_PORT', '8085'], crm: ['TWENTY_PORT', '3020'] }[tool];
+  const known = { posts: ['POSTIZ_PORT', '4007'], steps: ['N8N_PORT', '5678'], crm: ['TWENTY_PORT', '3020'] }[tool];
   return known ? `http://localhost:${port(...known)}` : '';
 }
 
@@ -148,8 +148,8 @@ const say = (line) => { if (window && !window.isDestroyed() && window.webContent
 async function state() {
   const folder = repo();
   return { repo: folder, docker: await dockerExists(), dockerRuns: await dockerRuns(), python: await findPython(), running: Boolean(folder) && await answers(`${hub()}/health`),
-    ready: Boolean(folder) && existsSync(join(folder, '.ge/state.json')),
-    postiz: address('posts'), steps: address('steps'), busy };
+    ready: Boolean(folder) && existsSync(join(folder, '.ge/wanted.json')),
+    postiz: address('posts'), busy };
 }
 
 async function once(action) {
@@ -172,25 +172,8 @@ const start = () => once(async () => {
   }
   await ge('init');
   await run('docker', ['compose', 'up', '-d', '--build'], repo(), say);
-  say('Waiting for Baserow. The first time takes a few minutes.');
-  for (let n = 0; ; n += 1) {
-    if (await answers(`${address('data')}/api/_health/`, 5000)) {
-      try { await ge('setup'); break; } catch (error) { if (n > 60) throw error; }
-    } else if (n > 120) throw new Error('Baserow did not start. Look in Docker Desktop to see why.');
-    await wait(5000);
-  }
-  await ge('brands');
-  // The workflow goes in once, and again after an update. n8n starts again to see it.
-  const mark = join(repo(), '.ge/workflow-installed'), version = () => (existsSync(mark) ? readFileSync(mark, 'utf8') : '');
-  const before = version();
-  for (let n = 0; ; n += 1) {
-    try { await ge('install', '--once'); break; } catch (error) { if (n > 20) throw error; await wait(5000); }
-  }
-  if (version() !== before) {
-    await run('docker', ['compose', 'restart', 'n8n'], repo(), say);
-    say('The workflow is in n8n, switched off. Open Workflows, run it once by hand, then publish it.');
-  }
-  for (let n = 0; n < 30 && !await answers(`${hub()}/health`); n += 1) await wait(2000);
+  say('Almost there');
+  for (let n = 0; n < 60 && !await answers(`${hub()}/health`); n += 1) await wait(2000);
   await keepPower();
   await enter();
 });
@@ -201,7 +184,7 @@ async function keepPower() {
   if (python) spawn(python, ['ge.py', 'power'], { cwd: repo(), env, detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
 }
 
-const stop = () => once(() => run('docker', ['compose', '--profile', 'makers', '--profile', 'clips', '--profile', 'crm', 'stop'], repo(), say));
+const stop = () => once(() => run('docker', ['compose', '--profile', 'n8n', '--profile', 'clips', '--profile', 'crm', 'stop'], repo(), say));
 
 /** Opens your screens, already signed in. */
 async function enter() {
@@ -215,7 +198,7 @@ async function enter() {
 
 async function home() {
   closeTool();
-  if (repo() && existsSync(join(repo(), '.ge/state.json')) && await answers(`${hub()}/health`)) {
+  if (repo() && existsSync(join(repo(), '.ge/wanted.json')) && await answers(`${hub()}/health`)) {
     await keepPower();
     try { return await enter(); } catch { /* the start screen explains what to do */ }
   }

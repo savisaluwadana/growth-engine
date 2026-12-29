@@ -1,7 +1,7 @@
-"""Checks AI pictures and videos with the real Baserow, Open Carrusel and HyperFrames. OpenRouter and fal are stand-ins that follow
+"""Checks AI pictures and videos with the real HyperFrames. OpenRouter and fal are stand-ins that follow
 their documentation, so nothing costs money.
 
-    GE_BASEROW_URL=... GE_CAROUSEL_URL=... GE_RENDER_URL=... python3 tests/e2e/generate.py
+    GE_RENDER_URL=http://127.0.0.1:3060 python3 tests/e2e/generate.py
 
 MCP_SERVER_URL can point to any MCP server with a "make_picture" tool that has a prompt field, to test with a real one.
 """
@@ -14,13 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
-if not all(os.environ.get(k) for k in ("GE_BASEROW_URL", "GE_CAROUSEL_URL", "GE_RENDER_URL")):
+if not os.environ.get("GE_RENDER_URL"):
     sys.exit(__doc__)
 work = Path(tempfile.mkdtemp(prefix="growth-gen-"))
-os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
+os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 import fakes  # noqa: E402
-from growth import baserow, brands, generate, mcp, media  # noqa: E402
-from growth.config import Problem, Settings, save_state  # noqa: E402
+from growth import brands, generate, mcp, media, store  # noqa: E402
+from growth.config import Problem, Settings  # noqa: E402
 
 passed = failed = 0
 
@@ -66,11 +66,9 @@ def with_pictures(self):
 
 fakes.LlmHandler.do_POST = with_pictures
 os.environ.update(GE_POSTIZ_URL=postiz.url, GE_OPENROUTER_URL=router.url)
-(work / "env").write_text(f"BASEROW_EMAIL=gen-{os.getpid()}@example.com\nBASEROW_PASSWORD=gen-password-123\nPOSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=m\nLLM_BASE_URL={llm.url}\n")
+(work / "env").write_text(f"POSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=m\nLLM_BASE_URL={llm.url}\n")
 settings = Settings()
-state = baserow.Admin(settings).set_up()
-save_state(state)
-rows = baserow.Rows(settings, state)
+rows = store.Rows()
 LOOK = {"background": "#14213D", "accent": "#FCA311"}
 BRANDS = [{"slug": "shop", "name": "Test Shop", "audience": "a", "offer": "o", "tone": "t", "postiz_group": "S", "look": LOOK, "ai": {"monthly_limit": 1},
            "sound": {"voice": "none", "music": "calm"}},
@@ -127,10 +125,10 @@ rows.change("briefs", three, {"Status": "approved"})
 make()
 expect("empty credit is explained", "credit is used up" in get(three)["Note"], get(three)["Note"])
 router.fail, paid = None, len(router.paid)
-os.environ["GE_CAROUSEL_URL"], right = "http://127.0.0.1:9", os.environ["GE_CAROUSEL_URL"]
+os.environ["GE_RENDER_URL"], right = "http://127.0.0.1:9", os.environ["GE_RENDER_URL"]
 rows.change("briefs", three, {"Status": "approved"})
 media.run(Settings(), rows, files, say=lambda t: None); media.run(Settings(), rows, files, say=lambda t: None)
-os.environ["GE_CAROUSEL_URL"] = right
+os.environ["GE_RENDER_URL"] = right
 make()
 expect("a picture you paid for is kept when a later step fails", ready(three) and len(router.paid) == paid + 1, (len(router.paid) - paid, get(three)["Note"]))
 off = brief("Off", "image", "pictures", "news")
@@ -153,7 +151,7 @@ expect("it asks for 9:16, a length the model has, and no sound", (asked["aspect_
 make(); make(); make()
 expect("a short outage does not start a second paid job", ready(film) and sum(p[0] == "/videos" for p in router.paid) == 1, (get(film)["Note"], router.polls))
 expect("your key is not sent to the place where the file is", router.leaked is False)
-result = next(iter(postiz.files.values()), b"")
+result = next((path.read_bytes() for path in media.folder().glob("video-*.mp4")), b"")
 (work / "v.mp4").write_bytes(result)
 size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(work / "v.mp4")], capture_output=True, text=True).stdout.strip()
 expect("the finished video is 1080 x 1920", size == "1080,1920", size)
@@ -175,7 +173,7 @@ slow = brief("Slow MCP", "video", "clip")
 make(); make(); make()
 names = [u[0] for u in fal.used]
 expect("a slow MCP job is started once and asked again later", ready(slow) and names == ["submit_job", "check_job", "check_job", "get_job_result"] and fal.used[0][1]["input"]["duration"] == 6, (names, get(slow)["Note"]))
-fal.evil = f"{os.environ['GE_BASEROW_URL']}/api/_health/"
+fal.evil = f"{os.environ['GE_RENDER_URL']}/health"
 expect("a service cannot make the hub open your private addresses", refused(lambda: generate.picture(settings, "a test", "4:5"), "returned no picture"))
 fal.evil = ""
 if os.environ.get("MCP_SERVER_URL"):
