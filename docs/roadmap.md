@@ -1,6 +1,6 @@
 # What comes next
 
-Built: research, briefs, captions, pictures, carousels, videos with sound, clips, Postiz drafts, Sellbird, Nod's bots, the skill finder, results, the Mac app with a workspace for each venture, videos designed by an AI model, Claude Code or Codex, keys inside the app, and a dashboard with numbers.
+Built: research, briefs, captions, pictures, carousels, videos with sound, clips, Postiz drafts, Sellbird, Nod's bots, the skill finder, results, the Mac app with a workspace for each venture, videos designed by an AI model, Claude Code or Codex, keys inside the app, a dashboard with numbers, apps that sleep until they are needed, and Twenty for customers.
 
 Still open, in this order:
 

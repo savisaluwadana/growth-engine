@@ -48,6 +48,7 @@ flowchart TB
   clip["OpenShorts<br/>clips from long videos"]:::tool
   n8n["n8n<br/>captions and brand checks"]:::tool
   post["Postiz<br/>drafts and calendar"]:::tool
+  crm[("Twenty, optional<br/>people, companies, deals")]:::tool
   pub{{"You publish"}}:::you
 
   nod --> hub
@@ -55,6 +56,7 @@ flowchart TB
   llm -- "key" --> hub
   sell --> hub
   hub --> base
+  hub <-- "people, replies, stages" --> crm
   l30 --> base
   base --> ok
   ok -- "text" --> n8n
@@ -76,7 +78,7 @@ Purple parts find and suggest. Green parts store and make. Grey parts are your d
 |---|---|---|
 | Your screens | The Mac app, or a browser | Directly on your computer |
 | Agents | Nod, Sellbird | Directly on your computer. Nod can also run in Docker, linked to the Mac app. |
-| Memory | Baserow | Docker |
+| Memory | Baserow, and Twenty for customers (off until you switch it on) | Docker |
 | Connection | Hub (the code in this repo) | Docker |
 | Makers | Open Carrusel, HyperFrames with Kokoro, OpenShorts | Docker. OpenShorts is off until you switch it on. |
 | Workflow and posting | n8n, Postiz | Docker |
@@ -90,6 +92,9 @@ Purple parts find and suggest. Green parts store and make. Grey parts are your d
 4. **Private by default.** Every address is open to your own computer only. n8n and the AI apps never get your AI or Postiz key: the hub adds it for them.
 
 How to use DeepSeek, Claude Code or Codex: [docs/ai-writers.md](docs/ai-writers.md)
+
+5. **One owner for each type of data.** There is no shared database. Twenty owns customers, Baserow owns ideas and results, Postiz owns the calendar. The hub passes on what changed.
+6. **Apps sleep until they are needed.** Only Baserow and the hub always run. Postiz always wakes before a scheduled post. See [docs/sleeping.md](docs/sleeping.md).
 
 More detail, limits and reasons: [docs/how-it-works.md](docs/how-it-works.md)
 
@@ -138,6 +143,7 @@ More detail, limits and reasons: [docs/how-it-works.md](docs/how-it-works.md)
 2. Its agents work in order: **Scout** scores companies and people, **Writer** writes the emails, **Sender** sends them slowly, **Handler** reads replies and drafts answers, and **Analyst** shows what works.
 3. **You approve every email** in Sellbird's own dashboard.
 4. New people, replies and meetings arrive in the **leads** table. Hunter in Nod tells you who is waiting.
+5. With [Twenty](docs/customers.md) switched on, they also become people, companies and deals there, and your dashboard shows the deals by stage.
 
 ### 7. Learning from results
 
@@ -201,6 +207,7 @@ Get one post working here before you go on. More help: [docs/setup.md](docs/setu
 - **Sellbird:** [docs/outreach.md](docs/outreach.md). Start the mailbox warmup now, because it takes 2 to 4 weeks.
 - **Clips from long videos:** [docs/making-content.md](docs/making-content.md)
 - **Skills:** [docs/skills.md](docs/skills.md)
+- **Customers:** [docs/customers.md](docs/customers.md). Add this last.
 
 ## Use it
 
@@ -228,7 +235,6 @@ Choose **New workspace** in the Mac app, or copy a file in `brands/` and follow 
 | [Chatwoot](https://github.com/chatwoot/chatwoot) | One inbox for Instagram, Facebook and WhatsApp messages. Meta must approve your app first. | Leads and findings, like Sellbird's replies | MIT, except its enterprise folder |
 | [SerpBear](https://github.com/towfiqi/serpbear) | Your places in Google for each search word, with Google Search Console | Dashboard and findings | MIT |
 | [Crawl4AI](https://github.com/unclecode/crawl4ai) | Reads competitor pages and your own site for facts and ideas | Findings table | Apache 2.0 |
-| [Atomic CRM](https://github.com/marmelab/atomic-crm) or [Twenty](https://github.com/twentyhq/twenty) | A full CRM, when the leads table becomes too small | Leads table | MIT, or mostly AGPL |
 | [LiteLLM](https://github.com/BerriAI/litellm) | A monthly AI spending limit per brand, and one place to switch models | Between every part and the AI model | MIT, except its enterprise folder |
 | [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | AI pictures as backgrounds for slides and videos. Needs a good graphics card, and each image model has its own licence. | The makers | GPL |
 | [AgentSDR](https://github.com/Kandid-ai/AgentSDR) | Outreach on LinkedIn and WhatsApp too. Automation can break LinkedIn's rules, so read them first. | Next to Sellbird, into the leads table | MIT |
@@ -257,4 +263,4 @@ How to add a new part safely: [AGENTS.md](AGENTS.md). The order of the work: [do
 
 The automatic tests pass with the real n8n, Baserow, Open Carrusel, HyperFrames, Kokoro and Sellbird. **The full Docker start, the real Postiz, OpenShorts, the Nod app and a real AI model still need their first run.** The full list is in [docs/tests.md](docs/tests.md).
 
-Before you sell this to other people, check the licences: Postiz and Sellbird are AGPL, and n8n has its own licence.
+Before you sell this to other people, check the licences: Postiz and Sellbird are AGPL, Twenty mostly too, and n8n has its own licence.

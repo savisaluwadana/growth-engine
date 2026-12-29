@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // An app opened from the Finder does not know these folders by itself.
 const PATH = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.docker/bin'), '/Applications/Docker.app/Contents/Resources/bin',
   ...['3.14', '3.13', '3.12'].map((v) => `/Library/Frameworks/Python.framework/Versions/${v}/bin`)].filter(Boolean).join(':');
-const env = { ...process.env, PATH, PYTHONUNBUFFERED: '1' };
+export const env = { ...process.env, PATH, PYTHONUNBUFFERED: '1' };
 
 export const isRepo = (folder) => Boolean(folder) && ['ge.py', 'compose.yaml', 'growth/hub.py'].every((f) => existsSync(join(folder, f)));
 

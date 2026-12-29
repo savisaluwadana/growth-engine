@@ -283,3 +283,79 @@ def fal(picture, video):
     fake = Fake(FalHandler)
     fake.picture, fake.video, fake.used, fake.evil = picture, video, [], ""
     return fake
+
+
+class TwentyHandler(Handler):
+    """The REST service of Twenty, as in the source of version 2.76.0. It has two workspaces, and each key opens only its own."""
+    NAMES = {"people": "Person", "companies": "Company", "opportunities": "Opportunity", "notes": "Note", "noteTargets": "NoteTarget"}
+
+    def place(self):
+        fake = self.server.fake
+        found = fake.places.get((self.headers.get("Authorization") or "").removeprefix("Bearer "))
+        if found is None or fake.locked:
+            self.answer(401, {"statusCode": 401, "error": "UnauthorizedException", "messages": ["Token invalid."]})
+            return None
+        return found
+
+    def do_GET(self):
+        parts = urlsplit(self.path)
+        if parts.path == "/healthz":
+            return self.answer(200, {"status": "ok"})
+        place = self.place()
+        if place is None:
+            return
+        many, _, ident = parts.path.removeprefix("/rest/").partition("/")
+        query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        records = list(place[many].values())
+        if ident:
+            one = self.NAMES[many]
+            return self.answer(200, {"data": {one[0].lower() + one[1:]: place[many].get(ident)}})
+        if "filter" in query:
+            field, value = re.fullmatch(r'([\w.]+)\[eq\]:"(.*)"', query["filter"]).groups()
+            records = [r for r in records if self.dig(r, field) == value]
+        ids = [r["id"] for r in records]
+        start = ids.index(query["starting_after"]) + 1 if "starting_after" in query else 0
+        page = records[start:start + int(query.get("limit", 60))]
+        self.answer(200, {"data": {many: page}, "totalCount": len(records), "pageInfo": {"hasNextPage": start + len(page) < len(records), "endCursor": page[-1]["id"] if page else None}})
+
+    @staticmethod
+    def dig(record, field):
+        for name in field.split("."):
+            record = (record or {}).get(name)
+        return record
+
+    def do_POST(self):
+        body, place = self.body(), self.place()
+        if place is None:
+            return
+        parts = urlsplit(self.path)
+        many = parts.path.removeprefix("/rest/")
+        email = self.dig(body, "emails.primaryEmail")
+        if email and any(self.dig(r, "emails.primaryEmail") == email and r["id"] != body["id"] for r in place[many].values()):
+            return self.answer(400, {"messages": ["A duplicate entry was detected"]})
+        if many == "opportunities" and body["stage"] not in ("NEW", "SCREENING", "MEETING", "PROPOSAL", "CUSTOMER"):
+            return self.answer(400, {"messages": ["Invalid stage"]})
+        if body["id"] in place[many] and "upsert=true" not in parts.query:
+            return self.answer(400, {"messages": ["A duplicate entry was detected"]})
+        place[many][body["id"]] = {**place[many].get(body["id"], {"createdBy": {"source": "API"}}), **body}
+        self.server.fake.changes += 1
+        self.answer(201, {"data": {f"create{self.NAMES[many]}": place[many][body["id"]]}})
+
+    def do_PATCH(self):
+        body, place = self.body(), self.place()
+        if place is None:
+            return
+        many, _, ident = urlsplit(self.path).path.removeprefix("/rest/").partition("/")
+        place[many][ident].update(body)
+        self.answer(200, {"data": {f"update{self.NAMES[many]}": place[many][ident]}})
+
+
+def twenty():
+    import base64
+    fake = Fake(TwentyHandler)
+    key = lambda n: "h." + base64.urlsafe_b64encode(json.dumps({"type": "API_KEY", "workspaceId": n}).encode()).decode().rstrip("=") + ".s"  # noqa: E731
+    sample = {"id": "sample", "name": "Platform Migration", "stage": "PROPOSAL", "amount": {"amountMicros": 60000000000, "currencyCode": "USD"}, "createdBy": {"source": "SYSTEM"}}
+    fake.keys = {n: key(n) for n in ("one", "two")}
+    fake.places = {k: {**{m: {} for m in TwentyHandler.NAMES}, "opportunities": {"sample": dict(sample)}} for k in fake.keys.values()}
+    fake.locked, fake.changes = False, 0
+    return fake

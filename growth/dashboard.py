@@ -12,7 +12,7 @@ import time
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import unquote, urlsplit
 
-from . import ai, analytics, brands, generate, mcp, research
+from . import ai, analytics, brands, crm, generate, mcp, power, research
 from .config import ROOT, STATE_DIR, Problem
 from .http import HttpError, request, send
 
@@ -168,7 +168,8 @@ class Dashboard:
             "posts": f"http://localhost:{self.hub.settings.get('POSTIZ_PORT', '4007')}",
             "steps": f"http://localhost:{self.hub.settings.get('N8N_PORT', '5678')}",
             "slides": f"http://localhost:{self.hub.settings.get('CAROUSEL_PORT', '3055')}",
-            "data": f"http://localhost:{self.hub.settings.get('BASEROW_PORT', '8085')}"}}
+            "data": f"http://localhost:{self.hub.settings.get('BASEROW_PORT', '8085')}",
+            "crm": f"http://localhost:{self.hub.settings.get('TWENTY_PORT', '3020')}" if self.hub.power.mode("crm") != "off" else ""}}
 
     def see_workspace(self, slug):
         self.file(slug)
@@ -195,7 +196,7 @@ class Dashboard:
             "results": [{"title": r["Title"], "caption": (captions.get(i) or {}).get("Caption") or "", "measured_on": r["Measured on"],
                          **{k.lower(): float(r[k] or 0) for k in ("Views", "Clicks", "Replies", "Likes")}}
                         for i, r in sorted(latest.items(), key=lambda x: -float(x[1]["Views"] or 0))[:100]],
-            "research": self.hub.tools().jobs.get(slug), "paid": self.file(slug).get("ai", {}).get("monthly_limit", generate.USUAL_LIMIT) > 0}
+            "deals": crm.deals(slug), "research": self.hub.tools().jobs.get(slug), "paid": self.file(slug).get("ai", {}).get("monthly_limit", generate.USUAL_LIMIT) > 0}
 
     def see_numbers(self, slug):
         """New views, clicks, replies and likes per day, and all workspaces next to each other. Read again after ten minutes."""
@@ -216,37 +217,62 @@ class Dashboard:
     def see_channels(self):
         """The channels in Postiz, so nobody has to copy IDs by hand."""
         key = self.hub.settings.need("POSTIZ_API_KEY", "Add your Postiz key first.")
+        if not self.hub.power.wake("posting"):
+            return {"starting": "Postiz"}
         found = request("GET", f"{self.hub.settings.postiz_url}/integrations", headers={"Authorization": key})
         return [{"id": c["id"], "name": c["name"], "platform": c["identifier"], "group": (c.get("customer") or {}).get("name") or "",
                  "broken": bool(c.get("disabled") or c.get("refreshNeeded"))} for c in found]
 
     def see_health(self):
-        """What works and what still needs a person."""
+        """Only what a person still has to do or repair. A part that sleeps is fine."""
         s, out = self.hub.settings, []
 
         def add(name, ready, fix):
             out.append({"name": name, "ready": bool(ready), "fix": "" if ready else fix})
 
-        def runs(address):
-            try:
-                send("GET", address, timeout=4)
-                return True
-            except HttpError:
-                return True
-            except OSError:
-                return False
         if any(b.get("ai", {}).get("writer", "model") == "model" for b in brands.load()):
             add("AI model", ai.ready(s), "Add a key under Connections, or let your AI app write in every workspace.")
         add("Postiz key", s.get("POSTIZ_API_KEY"), "Add it under Connections, so drafts can be made.")
-        add("n8n", time.time() - (self.hub.clients.get("n8n") or {}).get("last", 0) < 600, "n8n has not looked for work in the last 10 minutes. Open Workflows and publish the workflow.")
-        add("Postiz", runs(s.postiz_url), "Postiz is not running, or still starting.")
-        parts = s.get("COMPOSE_PROFILES").split(",")
-        if "makers" in parts:
-            add("Pictures", runs(s.carousel_url), "Open Carrusel is not running, or still starting.")
-            add("Videos", runs(f"{s.render_url}/health"), "The video maker is not running, or still starting.")
-        if "clips" in parts:
-            add("Clips", runs(f"{s.clips_url}/health"), "OpenShorts is not running, or still starting.")
+        now = self.hub.power.parts()
+        for part in now["parts"]:
+            if part["state"] in ("error", "away"):
+                add(part["name"], False, f"It did not start. {part['error']}" if part["error"] else "It does not run, or is still starting.")
+        n8n = next(p for p in now["parts"] if p["id"] == "workflow")
+        if n8n["state"] == "awake" and time.time() - self.hub.started > 600:
+            add("The n8n workflow", time.time() - (self.hub.clients.get("n8n") or {}).get("last", 0) < 86400 * 3 or not any(picked(b, "Status") == "approved" for b in self.rows.list("briefs")),
+                "n8n runs, but the workflow never looked for work. Open Workflows and publish it.")
         return out
+
+    def see_parts(self):
+        return self.hub.power.parts()
+
+    def do_part(self, part, given):
+        """When a part runs: only when needed, always, or never."""
+        self.hub.power.choose(part, given.get("mode"))
+        self.hub.power.decide(self.hub.needs())
+        return self.hub.power.parts()
+
+    def do_wake(self, part, given):
+        """You open a tool. It stays awake while you use it."""
+        if part not in power.PARTS:
+            raise Problem("There is no such part.")
+        return {"ready": self.hub.power.wake(part, 900 if given.get("app") else 7200), "name": power.PARTS[part]["name"], "keeper": self.hub.power.keeper() is not None}
+
+    def do_crm_key(self, slug, given):
+        self.file(slug)
+        if not self.hub.power.wake("crm", 900):
+            raise Problem("Twenty is starting. Try again in a minute.")
+        try:
+            crm.connect(self.hub.settings, slug, str(given.get("key") or "").strip())
+        except OSError:
+            raise Problem("Twenty did not answer. Is it switched on, and has it started?") from None
+        self.hub.synced = 0
+        return {"ok": True}
+
+    def do_crm_off(self, slug, _):
+        self.file(slug)
+        crm.disconnect(slug)
+        return {"ok": True}
 
     def see_connections(self):
         """Everything except the keys."""
@@ -256,7 +282,8 @@ class Dashboard:
                 "spending": [{"name": name, **generate.spent(self.rows, i)} for i, name in names.items()], "hub": f"{s.hub_url}/mcp", "model_ready": ai.ready(s),
                 "base": s.get("LLM_BASE_URL"), "services": ai.SERVICES, "has": {"model": bool(s.get("LLM_API_KEY")), "postiz": bool(s.get("POSTIZ_API_KEY")), "x": bool(s.get("X_BEARER_TOKEN"))},
                 "apps": [{"name": n, "version": c.get("version", ""), "ago": round(time.time() - c["last"])} for n, c in self.hub.clients.items()],
-                "writers": [{"slug": b["slug"], "name": b["name"], "writer": b.get("ai", {}).get("writer", "model")} for b in brands.load()]}
+                "writers": [{"slug": b["slug"], "name": b["name"], "writer": b.get("ai", {}).get("writer", "model")} for b in brands.load()],
+                "crm": {"on": self.hub.power.mode("crm") != "off", "linked": list(crm.keys())}}
 
     def see_models(self, kind):
         return generate.models(self.hub.settings, kind)
@@ -308,6 +335,8 @@ class Dashboard:
         token = str(given.get("key") or "").strip()
         if not re.fullmatch(r"[!-~]{8,500}", token):
             raise Problem("Paste the key from Postiz.")
+        if not self.hub.power.wake("posting"):
+            raise Problem("Postiz is starting. Try again in a minute.")
         try:
             found = request("GET", f"{self.hub.settings.postiz_url}/integrations", headers={"Authorization": token})
         except HttpError as error:

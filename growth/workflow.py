@@ -137,6 +137,8 @@ def build(settings, state):
 
 def run_in_n8n(script, stdin=""):
     """Runs a small shell script where the n8n command lives."""
+    if not os.environ.get("GE_N8N_LOCAL"):  # it may be asleep
+        subprocess.run(["docker", "compose", "start", "n8n"], capture_output=True, cwd=ROOT, check=False)
     command = ["sh", "-c", script] if os.environ.get("GE_N8N_LOCAL") else \
         ["docker", "compose", "exec", "-T", "n8n", "sh", "-c", script]
     try:

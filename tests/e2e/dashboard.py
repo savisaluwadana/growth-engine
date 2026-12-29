@@ -24,7 +24,7 @@ if not os.environ.get("GE_BASEROW_URL"):
 work, PORT = Path(tempfile.mkdtemp(prefix="growth-dash-")), int(os.environ.get("DASH_PORT", "8093"))
 os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
 import fakes  # noqa: E402
-from growth import baserow, brands, dashboard, for_n8n, hub  # noqa: E402
+from growth import baserow, brands, config, dashboard, for_n8n, hub, power  # noqa: E402
 from growth.config import Settings, save_state  # noqa: E402
 
 shutil.copytree(ROOT / "brands", work / "brands")
@@ -129,6 +129,9 @@ count = lambda: next(w for w in call("/api/workspaces")[1]["workspaces"] if w["s
 high = count()
 expect("a finished lead leaves your list", call(f"/api/lead-done/{T}", {"id": person})[0] == 200 and count() == high - 1)
 expect("the health check answers", {x["name"]: x["ready"] for x in call("/api/health")[1]}["Postiz key"] is True)
+expect("each app can be set, and a wrong choice is refused", call("/api/part/makers", {"mode": "on"})[0] == 200 and {p["id"]: p["mode"] for p in call("/api/parts")[1]["parts"]}["makers"] == "on"
+       and call("/api/part/makers", {"mode": "x"})[0] == 400 and call("/api/wake/hub", {})[0] == 400)
+call("/api/part/makers", {"mode": "auto"})
 
 print("Keys in the app, without the .env file")
 llm = fakes.llm()
@@ -223,7 +226,20 @@ if "--stay" in sys.argv:
     the_hub.settings.save_keys({"LLM_MODEL": "deepseek/deepseek-v4.1-flash-1017"})
     the_hub.counted = (0, None)
     (work / "brands/x.toml").unlink()
+    # A stand-in keeper, so the sleeping apps can be seen. Every wake takes 9 seconds.
+    config.save_private("crm.json", {T: {"key": "x", "workspace": "x"}})
+    config.save_private(f"crm-{T}.json", {"read": 0, "deals": [{"id": str(n), "name": "Sample", "stage": s, "amount": a, "currency": "LKR", "closes": ""}
+                        for n, (s, a) in enumerate((("New", 0), ("New", 45000), ("Meeting", 120000), ("Proposal", 80000), ("Proposal", 60000), ("Customer", 95000)))]})
+    config.save_private("queue.json", {"read": time.time(), "next": time.time() + 9000, "waiting": False})
+    config.save_private("power.json", {"crm": "auto"})
+    the_hub.power.queue = power.read("queue.json")
     print("Open for looking", flush=True)
+    since = {}
     while True:
-        time.sleep(60)
+        want = power.read("wanted.json").get("awake", [])
+        since = {p: since.get(p, time.time()) for p in want}
+        config.save_private("keeper.json", {"at": time.time(), "errors": {}, "ready": [s for p, t in since.items() if time.time() - t > 9 for s in power.PARTS[p]["services"]]})
+        the_hub.power.used = dict.fromkeys(power.PARTS, 0)
+        the_hub.power.decide({"makers": 'Making "Five replies to keep ready"'})
+        time.sleep(3)
 sys.exit(bool(failed))

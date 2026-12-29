@@ -37,7 +37,7 @@ The usual open music AI, MusicGen, is not used here because its licence does not
 
 ## Clips from a long video
 
-1. In `.env`, set `COMPOSE_PROFILES=makers,clips` and run `docker compose up -d`. The first build downloads several GB.
+1. Under **Connections > Apps on this computer**, set OpenShorts to **Only when needed**. The first build downloads several GB.
 2. Make a brief with the format clips, fill in "Source video" and tick "I may use this video". Only use videos that are yours or that you have permission for.
 3. Each clip arrives as its own **draft** brief. Open the link in its Media field and approve the ones you like.
 

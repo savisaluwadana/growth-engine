@@ -41,7 +41,7 @@ docker compose restart n8n
 
 ## If your computer struggles
 
-Everything at once is heavy. Set `COMPOSE_PROFILES=` in `.env` to run without the makers, and add them when you need them. Nod and Sellbird do not have to run at the same time as the rest, but Sellbird's news reaches Baserow only while the hub is on. It keeps trying for about two days.
+Everything at once is heavy, so apps sleep until they are needed. See [sleeping.md](sleeping.md). Set `COMPOSE_PROFILES=` in `.env` to run without the makers, and add them when you need them. Nod and Sellbird do not have to run at the same time as the rest, but Sellbird's news reaches Baserow only while the hub is on. It keeps trying for about two days.
 
 ## Turning it off and on
 

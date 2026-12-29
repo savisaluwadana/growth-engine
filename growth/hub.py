@@ -15,7 +15,7 @@ import traceback
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import baserow, brands, dashboard, for_n8n, media, research, results, sales, scenes as drawing
+from . import baserow, brands, crm, dashboard, for_n8n, media, power, research, results, sales, scenes as drawing
 from .config import STATE_DIR, Problem, Settings, load_state, save_private
 from .http import HttpError
 
@@ -34,6 +34,7 @@ class Tools:
 
     def __init__(self, settings, rows):
         self.settings, self.rows, self.jobs, self.looks, self.lock = settings, rows, {}, {}, threading.Lock()
+        self.power = None  # set by the hub
 
     def brand(self, slug):
         row = next(iter(self.rows.list("brands", Slug=slug)), None)
@@ -171,6 +172,8 @@ class Tools:
             if not part["title"] or len(part["title"].split()) > 14 or len(part["say"].split()) > 40:
                 raise Problem(f"Scene {n} needs a title of at most 14 words, and its voice text can have at most 40.")
         design, _ = media.fits(parts, css, [s["html"] for s in scenes], row, brief, others)
+        if self.power and not self.power.wake("makers", 1200):
+            return brief, row, parts, design, None
         file = next((b for b in brands.load() if b["slug"] == brand), {})
         key = hashlib.sha256(json.dumps([brand, parts, design]).encode()).hexdigest()
         with self.lock:
@@ -197,7 +200,7 @@ class Tools:
         """Look at your video before you save it. You get one still picture of each scene, from left to right, and a list of problems. Nothing is saved."""
         *_, seen = self.video(brand, idea, scenes, css)
         if not seen:
-            return "The video maker is busy. Call preview_video again with the same scenes in a minute."
+            return "The video maker is starting or busy. Call preview_video again with the same scenes in a minute."
         text = ("Must be fixed:\n- " + "\n- ".join(seen["errors"]) if seen["errors"] else "No problems that must be fixed.") + \
             ("\n\nCould be better:\n- " + "\n- ".join(seen["hints"]) if seen["hints"] else "") + "\n\nLook at the picture yourself: is each scene clear, well filled and different?"
         return Picture(text, seen["sheet"])
@@ -206,7 +209,7 @@ class Tools:
         """Save the video you designed for one idea. Use preview_video first. When the person has approved the idea, the platform adds the voice and music and makes the video. It becomes a draft post."""
         brief, row, parts, design, seen = self.video(brand, idea, scenes, css)
         if not seen:
-            return "The video maker is busy, so nothing is saved yet. Call save_video again with the same scenes in a minute."
+            return "The video maker is starting or busy, so nothing is saved yet. Call save_video again with the same scenes in a minute."
         if seen["errors"]:
             raise Problem("Not saved. Fix this first: " + " ".join(seen["errors"])[:1500])
         return self.save(brief, row, {"parts": parts, "design": design})
@@ -272,6 +275,12 @@ class Tools:
                  "needs_you": r["Needs you"], "meeting": r["Meeting"], "updated": r["Updated"]}
                 for r in sorted(self.of("leads", brand), key=lambda r: r["Updated"] or "")[-60:]]
 
+    def list_deals(self, brand):
+        """List the deals of one brand in Twenty, the customer database: name, stage, amount and closing date. You cannot change them."""
+        self.brand(brand)
+        found = crm.deals(brand)
+        return "This brand is not connected to Twenty." if found is None else [{k: d[k] for k in ("name", "stage", "amount", "currency", "closes")} for d in found[:200]]
+
     def suggest_skill(self, repo, why):
         """Suggest a skill from GitHub that would help. Give its home as owner/repo and say why. It is checked for safety and waits for the person."""
         key = f"{repo}|suggested"
@@ -293,7 +302,7 @@ class Picture:
         self.text, self.data = text, data
 
 
-READS = ("list_brands", "list_findings", "research_status", "list_briefs", "get_work", "video_guide", "preview_video", "list_posts", "get_results", "list_leads", "list_skills")
+READS = ("list_brands", "list_findings", "research_status", "list_briefs", "get_work", "video_guide", "preview_video", "list_posts", "get_results", "list_leads", "list_deals", "list_skills")
 WRITES = ("add_finding", "research", "suggest_brief", "save_video", "save_slides", "save_captions", "suggest_skill")
 LISTS = {"scenes": {"title": True, "say": True, "html": True}, "slides": {"title": True, "text": False}, "captions": {"channel": True, "text": True}}
 
@@ -364,7 +373,8 @@ def answer(tools, message):
 class Hub:
     def __init__(self):
         self.settings, self.lock, self._tools, self.said = Settings(), threading.RLock(), None, {}
-        self.sessions = {}
+        self.power, self.synced = power.Power(self.settings), 0
+        self.sessions, self.started = {}, time.time()
         try:
             self.clients = json.loads((STATE_DIR / "clients.json").read_text())
         except (FileNotFoundError, ValueError):
@@ -376,6 +386,7 @@ class Hub:
         with self.lock:
             if not self._tools:
                 self._tools = Tools(self.settings, baserow.Rows(self.settings, load_state()))
+                self._tools.power = self.power
             return self._tools
 
     def rows(self):
@@ -383,7 +394,7 @@ class Hub:
 
     def once(self):
         """One round of background work. A problem in one job does not stop the others."""
-        for name, job in (("Media", self.make_media), ("Replies", self.learn), ("Results", self.results)):
+        for name, job in (("Sleep and wake", self.rest), ("Media", self.make_media), ("Replies", self.learn), ("Results", self.results), ("Twenty", self.customers)):
             try:
                 job()
                 self.said.pop(name, None)
@@ -426,7 +437,51 @@ class Hub:
             self.seen(name)
         return None
 
+    # ---- What must be awake ----
+
+    def rest(self):
+        self.power.decide(self.needs())
+
+    def needs(self):
+        """The parts that have work now, with the reason."""
+        rows, out = self.rows(), {}
+        brands = {b["id"]: b for b in rows.list("brands")}
+        for brief in rows.list("briefs"):
+            if (brief["Status"] or {}).get("value") != "approved":
+                continue
+            form, title = (brief["Format"] or {}).get("value", "text"), f'Making "{brief["Title"][:60]}"'
+            brand = brands.get(brief["Brand"][0]["id"]) if len(brief["Brand"]) == 1 else None
+            by_app = bool(brand) and brand["Writer"] == "app" and form != "clips"
+            if form != "text" and (brief["Media status"] or {}).get("value") != "ready":
+                if not by_app or media.saved(brief, brand):  # otherwise it waits for Claude Code or Codex, and nothing has to run
+                    wanted = ("posting", "clips" if form == "clips" else "makers")
+                else:
+                    wanted = ()
+            else:
+                wanted = ("posting", "workflow") if not by_app or brief["Words ready"] else ()
+            off = next((power.PARTS[p]["name"] for p in wanted if self.power.mode(p) == "off"), "")
+            if off:  # it would wait for ever
+                rows.change("briefs", brief["id"], {"Status": "error", "Note": f"{off} is switched off. Switch it on under Connections, then approve this again."})
+                continue
+            out.update(dict.fromkeys(wanted, title))
+        if self.results_due():
+            out.setdefault("posting", "Reading today's results")
+        if self.power.mode("crm") != "off" and time.time() - self.synced > 900 and crm.waiting(rows):
+            out["crm"] = "New people and replies"
+        return out
+
+    def customers(self):
+        """While Twenty is awake, changes go both ways every two minutes."""
+        if self.power.mode("crm") == "off" or not crm.keys() or not self.power.ready("crm") or time.time() - self.synced < 120:
+            return
+        try:
+            crm.sync(self.settings, self.rows(), say=log)
+        finally:
+            self.synced = time.time()  # also after a problem, so a wrong key does not keep it awake
+
     def make_media(self):
+        if not all(self.power.ready(p) for p in ("posting", "makers", "clips") if self.power.why.get(p, "").startswith("Making")):
+            return  # they are waking up, and the next round is in 30 seconds
         media.run(self.settings, self.rows(), {b["slug"]: b for b in brands.load()}, say=log)
 
     def learn(self):
@@ -434,9 +489,13 @@ class Hub:
         if learned:
             log(f"{learned} new findings from sales replies")
 
+    def results_due(self):
+        stamp = STATE_DIR / "results-day"
+        return bool(self.settings.get("POSTIZ_API_KEY")) and (stamp.read_text() if stamp.exists() else "") != date.today().isoformat()
+
     def results(self):
         stamp, today = STATE_DIR / "results-day", date.today().isoformat()
-        if self.settings.get("POSTIZ_API_KEY") and (stamp.read_text() if stamp.exists() else "") != today:
+        if self.results_due() and self.power.ready("posting"):
             log(f"Results saved for {results.run(self.settings, self.rows())} posts")
             stamp.write_text(today)
 

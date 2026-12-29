@@ -74,7 +74,7 @@ function mark(space) {
 // ---- Side panel ----
 
 const VIEWS = [['today', 'Dashboard'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings'], ['connections', 'Connections']];
-const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sales', 'Sales emails'], ['slides', 'Slide editor'], ['steps', 'Workflows'], ['data', 'All data']];
+const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sales', 'Sales emails'], ['crm', 'Customers'], ['slides', 'Slide editor'], ['steps', 'Workflows'], ['data', 'All data']];
 
 function rail(open) {
   const space = spaces.find((s) => s.slug === slug);
@@ -89,7 +89,7 @@ function rail(open) {
     h('button', { type: 'button', class: 'switch', popovertarget: 'menu', 'aria-label': `Workspace: ${space.name}. Change it` }, mark(space), h('b', {}, space.name), icon('switch')), menu,
     h('ul', {}, VIEWS.slice(0, -1).map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
     h('div', {}, h('div', { class: 'group' }, 'All workspaces'), h('ul', {}, link('connections', 'Connections', 0, !open && view === 'connections', () => go(slug, 'connections')))),
-    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
+    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.filter(([id]) => id !== 'crm' || tools.crm).map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
     h('div', { class: 'foot', role: 'group', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this computer']].map(([id, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(theme === id), onclick() {
       theme = id;
       try { localStorage.setItem('theme', id); } catch { /* fine */ }
@@ -101,10 +101,39 @@ function rail(open) {
 function openTool(id) {
   const address = id === 'chat' ? 'http://localhost:4310' : id === 'sales' ? (ports[slug] ? `http://localhost:${ports[slug]}` : '') : tools[id];
   if (id === 'sales' && !address) return toast('Sales emails are not set up for this workspace yet. See docs/outreach.md.');
-  if (app) { app.open(id, slug); rail(id); } else window.open(address, '_blank', 'noopener');
+  const part = PART[id];
+  if (!part) return showTool(id, address);
+  api(`wake/${part}`, { app: Boolean(app) }).then((now) => (now.ready ? showTool(id, address) : starting(id, address, now)), (error) => error.message && toast(error.message));
+}
+
+// These tools sleep when nobody needs them. While you look at one inside the app, it stays awake.
+const PART = { posts: 'posting', steps: 'workflow', slides: 'makers', crm: 'crm' };
+let using = 0;
+function showTool(id, address) {
+  clearInterval(using);
+  if (!app) return window.open(address, '_blank', 'noopener');
+  app.open(id, slug); rail(id);
+  if (PART[id]) using = setInterval(() => api(`wake/${PART[id]}`, { app: true }).catch(() => {}), 300000);
+}
+
+/** Shown while a sleeping tool wakes up. It opens by itself when it is ready. */
+function starting(id, address, now) {
+  app?.close(); clearTimeout(timer);
+  const place = h('div', { class: 'wake' }, h('h1', {}, `${now.name} is waking up`), h('p', {}, 'It slept to keep your memory free. This usually takes a minute. The very first time it also has to download.'), h('div', { class: 'load', role: 'progressbar', 'aria-label': 'Starting' }, h('i')), button('Go back', () => load()));
+  $('page').replaceChildren(place); rail(id);
+  const look = async () => {
+    if (!place.isConnected) return;
+    const next = await api(`wake/${PART[id]}`, { app: Boolean(app) }).catch(() => null);
+    if (!place.isConnected) return;
+    if (!next?.ready) return setTimeout(look, 3000);
+    if (app) { load().then(() => showTool(id, address)); return; }
+    place.replaceChildren(h('h1', {}, `${now.name} is ready`), h('div', { class: 'does' }, button(`Open ${now.name}`, () => { showTool(id, address); load(); }, true)));
+  };
+  setTimeout(look, 3000);
 }
 
 function go(space, page) {
+  clearInterval(using);
   app?.close();
   const next = `#/${space}/${page}`;
   if (location.hash === next) load(); else location.hash = next;
@@ -385,6 +414,15 @@ function spark(days) {
 }
 
 function pipeline() {
+  const open = button('Open Twenty', () => openTool('crm'), 'plain');
+  if (data.deals) {
+    if (!data.deals.length) return h('section', {}, h('div', { class: 'title' }, h('h2', {}, 'Deals'), open), nothing('No deals yet. People who answer with interest become a deal by themselves.'));
+    const names = [...new Set(data.deals.map((d) => d.stage))], usual = ['New', 'Screening', 'Meeting', 'Proposal', 'Customer'];
+    const stages = [...usual.filter((n) => names.includes(n)), ...names.filter((n) => !usual.includes(n))];
+    const money = (list) => Object.entries(list.reduce((out, d) => { if (d.amount) out[d.currency] = (out[d.currency] || 0) + d.amount; return out; }, {})).map(([code, sum]) => `${number(sum)} ${code}`).join(' + ');
+    return h('section', {}, h('div', { class: 'title' }, h('h2', {}, 'Deals by stage'), open), h('div', { class: 'rows' }, h('table', {}, h('thead', {}, h('tr', {}, ['Stage', 'Deals', 'Worth'].map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', {}, stages.map((name) => { const list = data.deals.filter((d) => d.stage === name); return h('tr', {}, [name, String(list.length), money(list) || 'No amount yet'].map((x) => h('td', {}, x))); })))));
+  }
   if (!data.leads.length) return null;
   const stages = Object.entries(data.leads.reduce((out, l) => { const name = (l.stage || 'new').replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()); out[name] = (out[name] || 0) + 1; return out; }, {}));
   return h('section', {}, h('div', { class: 'title' }, h('h2', {}, 'Leads by stage'), button('All leads', () => go(slug, 'leads'), 'plain')), bars(stages));
@@ -492,14 +530,22 @@ async function settings() {
   panel('This workspace', 'Switching it off keeps everything in it.', h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'active', checked: b.active !== false }), 'Switched on. When it is off, nothing is made or drafted for it.')),
   h('div', { class: 'end save' }, h('span', { class: 'problem', role: 'alert' }), h('button', { class: 'button main' }, 'Save settings')));
   $('page').replaceChildren(head('Settings', 'Everything the agents know about this venture. Sales settings are in its brand file.'), form);
+  const fill = async () => {
   try {
     const all = await api('channels');
+    if (all.starting) {
+      channels.replaceChildren(h('span', { class: 'name' }, 'Channels'), h('small', {}, `${all.starting} is waking up. Your channels appear here in about a minute.`));
+      setTimeout(() => channels.isConnected && fill(), 4000);
+      return;
+    }
     const mine = all.filter((c) => c.group === b.postiz_group && platforms.includes(c.platform)), used = (b.channels || []).map((c) => c.postiz_channel_id);
     found = mine;
     channels.replaceChildren(h('span', { class: 'name' }, 'Channels'),
       ...mine.map((c) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: `channel-${c.id}`, checked: used.includes(c.id) }), `${c.name} (${c.platform})${c.broken ? ', reconnect it in Postiz' : ''}`)),
       h('small', {}, mine.length ? `Only channels in the Postiz group "${b.postiz_group}" are shown, so ventures never mix.` : `Connect a channel in Postiz and put it in a group named "${b.postiz_group}". Then it appears here.`));
   } catch (error) { if (error.message) channels.replaceChildren(h('span', { class: 'name' }, 'Channels'), h('small', {}, error.message)); }
+  };
+  await fill();
 }
 
 // ---- Connections ----
@@ -659,6 +705,35 @@ function folded(good, words, form) {
   return [open, place];
 }
 
+const MODE = { auto: 'Only when needed', on: 'Always on', off: 'Off' };
+const STATE = { awake: ['Running', 'drafted'], asleep: ['Asleep', 'off-line'], starting: ['Starting', 'approved'], off: ['Off', 'off-line'], error: ['Did not start', 'error'], away: ['Not running', 'error'] };
+const clock = (seconds) => new Date(seconds * 1000).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** The apps of the platform: what each one does now, and when it may run. */
+async function showParts(place, given) {
+  const now = given || await api('parts').catch((error) => { place.replaceChildren(h('p', { class: 'problem' }, error.message)); });
+  if (!now || !place.isConnected && given) return;
+  place.replaceChildren(...[
+    now.keeper ? null : h('p', { class: 'notice slim' }, 'Nothing sleeps yet. Start the platform with the Mac app, or keep "python3 ge.py power" running in the Terminal.'),
+    h('div', { class: 'rows' }, now.parts.map((p) => {
+      const pick = h('select', { 'aria-label': `When ${p.name} runs`, async onchange() { try { await showParts(place, await api(`part/${p.id}`, { mode: pick.value })); if (p.id === 'crm') await load(); } catch (error) { toast(error.message); } } },
+        Object.entries(MODE).map(([id, label]) => h('option', { value: id, selected: id === p.mode }, label)));
+      return h('div', { class: 'row' }, h('div', {}, h('h3', {}, p.name), h('p', {}, p.does),
+        h('div', { class: 'facts' }, h('span', { class: `state ${STATE[p.state][1]}` }, STATE[p.state][0]), p.error || p.why ? h('span', { class: p.error ? 'bad' : '' }, p.error || p.why) : null, p.next && p.state === 'asleep' ? h('span', {}, `Wakes up before your post of ${clock(p.next)}`) : null)), pick);
+    }))].filter(Boolean));
+  setTimeout(() => { if (place.isConnected && !place.contains(document.activeElement)) showParts(place); else if (place.isConnected) setTimeout(() => place.isConnected && showParts(place), 5000); }, 5000);
+}
+
+function customersIn(all) {
+  if (!all.crm.on) return h('p', { class: 'soft' }, 'Twenty is off. Your leads are in the simple list. To use it, set Twenty to "Only when needed" above. The first start downloads it.');
+  return [h('p', { class: 'soft' }, 'Open Customers in the side panel, make one workspace for each venture, then make a key in Twenty: Settings, APIs and Webhooks, Create key.'),
+    h('div', { class: 'rows' }, all.writers.map((w) => {
+      const linked = all.crm.linked.includes(w.slug), key = h('input', { type: 'password', autocomplete: 'off', 'aria-label': `Twenty key of ${w.name}`, placeholder: 'Paste the key of its workspace' });
+      return h('div', { class: 'row' }, h('div', {}, h('h3', {}, w.name), linked ? lamp(true, 'Connected') : key),
+        linked ? button('Disconnect', async () => { await api(`crm-off/${w.slug}`, {}); toast('Disconnected. Nothing was removed from Twenty.'); await connections(); }, 'plain') : button('Connect', async () => { await api(`crm-key/${w.slug}`, { key: key.value }); toast('Connected. Your leads appear in Twenty soon.'); await connections(); }));
+    }))];
+}
+
 /** Who writes: the AI model, or an AI app that is really connected. */
 function writerChoice(all, w) {
   const linked = appsSeen(all).filter((a) => a.seen && APPS[a.id]);
@@ -674,8 +749,8 @@ async function connections() {
   if (view !== 'connections') return;
   const used = all.spending.filter((x) => x.pieces), extra = Object.keys(all.use).length || all.mcp.length;
   const key = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'OpenRouter key', placeholder: all.openrouter ? 'A key is saved. Paste a new one to change it.' : 'Paste your OpenRouter key' });
-  const parts = h('div', { class: 'rows' }, h('div', { class: 'row' }, 'Looking'));
-  api('health').then((found) => parts.replaceChildren(...found.filter((x) => !['AI model', 'Postiz key'].includes(x.name)).map((x) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, x.name), x.fix ? h('p', {}, x.fix) : null), lamp(x.ready, x.ready ? 'Running' : 'Not running'))))).catch((error) => parts.replaceChildren(h('div', { class: 'row' }, error.message)));
+  const parts = h('div', {}, h('p', { class: 'soft' }, 'Looking'));
+  showParts(parts);
   $('page').replaceChildren(head('Connections', 'Everything the platform uses, for all your workspaces. Keys are saved only on this computer.'),
     h('div', { class: 'panels' },
       panel('AI model', 'Writes posts and designs videos by itself, day and night.', folded(all.model_ready, `Connected to ${all.words}`, () => modelForm(all))),
@@ -685,7 +760,8 @@ async function connections() {
       panel('Who writes for each workspace', 'Everything becomes a draft, whoever writes it.', h('div', { class: 'rows' }, all.writers.map((w) => writerChoice(all, w)))),
       panel('Posting', 'Postiz puts the drafts on your calendar.', folded(all.has.postiz, 'Connected', () => keyForm('Postiz key', 'In Postiz: Settings, Developers, Public API.', 'postiz-key', all.has.postiz, (r) => `Connected. ${r.channels} ${r.channels === 1 ? 'channel' : 'channels'} found.`, h('button', { type: 'button', class: 'text', onclick: () => openTool('posts') }, 'Open Postiz')))),
       panel('Search on X', 'Optional. Reddit, YouTube, Hacker News and GitHub work without a key.', folded(all.has.x, 'Connected', () => keyForm('X API token', 'The bearer token of the official X API.', 'x-key', all.has.x, () => 'Saved.'))),
-      panel('Parts of the platform', 'The open source tools that run on this computer.', parts),
+      panel('Apps on this computer', 'They sleep until something needs them, and then start by themselves. Baserow and the hub always run.', parts),
+      panel('Customers in Twenty', 'A full customer database with companies and deals. Each venture has its own workspace.', customersIn(all)),
       h('details', { class: 'panel extra', open: Boolean(extra) }, h('summary', {}, h('h2', {}, 'Extra: paid AI pictures and videos'), h('p', {}, 'For realistic pictures and film. Switched off until you give a workspace a monthly limit in its settings.')),
         h('div', { class: 'fields' }, h('h3', {}, 'OpenRouter key'), h('div', { class: 'search near' }, key, button('Save key', async () => { await api('openrouter-key', { key: key.value }); toast('Saved.'); await load(); })),
           h('h3', {}, HOW.picture), maker('picture', all), h('h3', {}, HOW.video), maker('video', all),

@@ -119,6 +119,14 @@ class Settings:
         return self.get("GE_CLIPS_URL", f"http://localhost:{self.get('CLIPS_PORT', '8000')}")
 
     @property
+    def twenty_url(self):
+        return self.get("GE_TWENTY_URL", f"http://localhost:{self.get('TWENTY_PORT', '3020')}")
+
+    @property
+    def n8n_url(self):
+        return self.get("GE_N8N_URL", f"http://localhost:{self.get('N8N_PORT', '5678')}")
+
+    @property
     def hub_url(self):
         return f"http://localhost:{self.get('HUB_PORT', '8090')}"
 

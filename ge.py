@@ -6,7 +6,7 @@ import sys
 if sys.version_info < (3, 12):
     sys.exit("Growth Engine needs Python 3.12 or newer.")
 
-from growth import ai, baserow, brands, hub, nod, research, results, sales, skills, workflow
+from growth import ai, baserow, brands, hub, keeper, nod, research, results, sales, skills, workflow
 from growth.config import Problem, Settings, create_env, load_state, save_state
 from growth.http import HttpError, Unreachable, request, send
 
@@ -74,6 +74,10 @@ def brand_file(slug):
 
 def cmd_hub(args):
     hub.serve(args.host, args.port)
+
+
+def cmd_power(_):
+    keeper.serve()
 
 
 def cmd_results(_):
@@ -207,6 +211,7 @@ def main():
         ("sellbird", cmd_sellbird, "run any Sellbird command for one brand, such as dashboard"),
         ("nod-setup", cmd_nod_setup, "run Nod as a small server, so the Nod app and the Mac app share it"),
         ("skills", cmd_skills, "find, check or install skills"),
+        ("power", cmd_power, "let parts sleep and wake up when they are needed. The Mac app does this for you."),
         ("hub", cmd_hub, "run the hub without Docker"),
     ]:
         sub = commands.add_parser(name, help=text)

@@ -23,6 +23,11 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 - Replies become findings without names, and results are saved once a day per post
 - An unsafe or unchecked skill is not installed
 
+**Sleeping apps and Twenty**:
+
+- With a clock that the test moves: apps sleep and wake as needed, Postiz wakes before a scheduled post and waits until it is out, and stays awake when the schedule cannot be read. Docker was a **stand-in**.
+- 25 checks for Twenty with the real Baserow (`tests/e2e/customers.py`): no doubles, no mixing of ventures, your own stages and names stay, and sample deals are left out. Twenty was a **stand-in** that follows the source code of version 2.76.0.
+
 **Who writes**, with the real Baserow, n8n and HyperFrames (`tests/e2e/writers.py`, 31 checks):
 
 - A model's design becomes a real video. A script and cut off words are refused, and after three bad tries the template is used. The model was a **stand-in**.
@@ -45,6 +50,7 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 - The Mac app on a real Mac, Link Nod with Docker, and the Nod app connected to the same server
 - Nod's bots with a real AI model
 - Sending a real email with Sellbird
+- The helper that lets apps sleep with the real Docker, and the real Twenty with more than one workspace
 - Publishing a real post
 
 ## Your turn, on your own computer
@@ -57,7 +63,9 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 6. **Mac app:** press Start, make a test workspace, and approve one idea from Today.
 7. **Nod:** ask Penny for one idea. It should appear in briefs as a draft.
 8. **Sellbird:** send yourself one approved email, answer it, and look for the reply in the leads table.
-9. **Results:** a day after your first real post, look in the results table.
+9. **Sleep:** wait 10 minutes and look under Connections. Then schedule a post for 40 minutes later, and see Postiz sleep, wake and post it.
+10. **Twenty:** switch it on, connect one venture, and look for a test lead.
+11. **Results:** a day after your first real post, look in the results table.
 
 ## Run the automatic tests
 

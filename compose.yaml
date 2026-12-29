@@ -192,6 +192,8 @@ services:
       GE_CAROUSEL_URL: http://carousel:3000
       GE_RENDER_URL: http://video:3060
       GE_CLIPS_URL: http://openshorts:8000
+      GE_TWENTY_URL: http://twenty:3000
+      GE_N8N_URL: http://n8n:5678
       GE_IN_DOCKER: "1"
       TZ: ${TIMEZONE:-Asia/Colombo}
     # Lets the hub use an MCP server that runs on your own computer.
@@ -204,7 +206,7 @@ services:
       - ./brands:/app/brands
       - ./music:/app/music:ro
       - ./research-output:/app/research-output
-    networks: [app, makers, video, agents]
+    networks: [app, makers, video, agents, crm]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
       interval: 30s
@@ -252,8 +254,86 @@ services:
       - clips-models:/app/.cache/huggingface
     networks: [makers]
 
+  # Twenty, the customer database. Off until you switch it on in your screens, under Connections.
+  twenty:
+    profiles: [crm]
+    image: twentycrm/twenty:${TWENTY_VERSION:-v2.76.0}
+    restart: unless-stopped
+    stop_grace_period: 120s
+    environment: &twenty
+      NODE_PORT: "3000"
+      SERVER_URL: http://localhost:${TWENTY_PORT:-3020}
+      PG_DATABASE_URL: postgres://twenty:${TWENTY_DB_PASSWORD:?Run "python3 ge.py init" first}@twenty-db:5432/twenty
+      REDIS_URL: redis://twenty-redis:6379
+      ENCRYPTION_KEY: ${TWENTY_ENCRYPTION_KEY:?Run "python3 ge.py init" first}
+      STORAGE_TYPE: local
+      # One workspace for each venture, so customers never mix.
+      IS_MULTIWORKSPACE_ENABLED: "true"
+      TELEMETRY_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${TWENTY_PORT:-3020}:3000"
+    volumes:
+      - twenty-files:/app/packages/twenty-server/.local-storage
+    networks: [crm]
+    depends_on:
+      twenty-db: { condition: service_healthy }
+      twenty-redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:3000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  twenty-worker:
+    profiles: [crm]
+    image: twentycrm/twenty:${TWENTY_VERSION:-v2.76.0}
+    restart: unless-stopped
+    command: ["yarn", "worker:prod"]
+    environment:
+      <<: *twenty
+      # The server does these.
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+    volumes:
+      - twenty-files:/app/packages/twenty-server/.local-storage
+    networks: [crm]
+    depends_on:
+      twenty: { condition: service_healthy }
+
+  twenty-db:
+    profiles: [crm]
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: twenty
+      POSTGRES_PASSWORD: ${TWENTY_DB_PASSWORD}
+      POSTGRES_DB: twenty
+    volumes:
+      - twenty-db:/var/lib/postgresql/data
+    networks: [crm]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twenty -d twenty"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  twenty-redis:
+    profiles: [crm]
+    image: redis:8
+    restart: unless-stopped
+    command: ["--maxmemory-policy", "noeviction"]
+    networks: [crm]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
 networks:
   app:
+  # Only the hub and Twenty meet here.
+  crm:
   postiz:
   makers:
   video:
@@ -275,3 +355,5 @@ volumes:
   carousel-uploads:
   clips-output:
   clips-models:
+  twenty-db:
+  twenty-files:

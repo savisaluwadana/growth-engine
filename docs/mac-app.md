@@ -33,7 +33,7 @@ On the first screen, press **Start**. It creates your settings, starts everythin
 | Results | The numbers of every post |
 | Settings | What the AI may say, channels, colours, voice, music and research |
 | Connections | AI model, Claude Code and Codex, who writes for each workspace, Postiz, and which parts are running |
-| Tools | Nod, Postiz, Sellbird, slide editor, n8n and Baserow, in the same window |
+| Tools | Nod, Twenty, Postiz, Sellbird, slide editor, n8n and Baserow, in the same window |
 
 **New workspace** is in the menu at the top left. Each one is saved as a file in `brands/`. Notes you wrote in a brand file yourself are lost when you save its settings here.
 
@@ -50,6 +50,7 @@ Nod's bots are shared by all workspaces. Tell a bot which venture you mean.
 ## Good to know
 
 - **Memory:** everything at once is heavy, and Nod's server alone may use several GB. 16 GB is a sensible minimum, and more is better. Nod can stay unlinked until you need it.
-- **Posts go out only while your Mac is awake** and the platform is running. Closing the app window does not stop the platform. **Stop** on the start screen does.
+- **Posts go out only while your Mac is awake** and the platform is running. Closing the app window does not stop the platform. After a restart of your Mac, open the app once. Apps that nobody needs sleep: see [sleeping.md](sleeping.md).
+- **Stop** on the start screen stops everything, and then no posts go out.
 - **Only you can approve.** The screens use their own key. Nod does not get it, and tools inside the window cannot use the app's controls.
 - **Sales settings** are still in the brand file. See [outreach.md](outreach.md).

@@ -1,9 +1,10 @@
 // Growth Engine for the Mac: one window for your workspaces, Nod, Postiz, Sellbird, n8n and Baserow.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView } from 'electron';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { answers, dockerExists, dockerRuns, findPython, isRepo, keep, readEnv, run, wait } from './commands.mjs';
+import { answers, dockerExists, dockerRuns, env, findPython, isRepo, keep, readEnv, run, wait } from './commands.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SETUP = pathToFileURL(join(here, 'setup.html')).href;
@@ -32,11 +33,17 @@ const nod = () => `http://localhost:${readEnv(nodFile()).PORT || '4310'}`;
 
 // ---- Safety: every page stays on its own address, and gets no access to the computer ----
 
+/** The same address. Twenty gives each workspace its own name in front of localhost, on the same port. */
+function same(url, home) {
+  const [a, b] = [new URL(url), new URL(home)];
+  return a.origin === b.origin || (b.port === port('TWENTY_PORT', '3020') && a.protocol === 'http:' && a.port === b.port && /^[a-z0-9-]+\.localhost$/.test(a.hostname));
+}
+
 function guard(contents, home) {
   const outside = (url) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); };
   contents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
   contents.on('will-navigate', (event, url) => {
-    if (new URL(url).origin !== new URL(home()).origin) { event.preventDefault(); outside(url); }
+    if (!same(url, home())) { event.preventDefault(); outside(url); }
   });
   contents.session.setPermissionRequestHandler((_, permission, answer) => answer(['clipboard-sanitized-write', 'fullscreen'].includes(permission)));
 }
@@ -71,7 +78,7 @@ function salesPort(slug) {
 function address(tool, slug) {
   if (tool === 'chat') return nod();
   if (tool === 'sales') return salesPort(slug) ? `http://127.0.0.1:${salesPort(slug)}` : '';
-  const known = { posts: ['POSTIZ_PORT', '4007'], steps: ['N8N_PORT', '5678'], slides: ['CAROUSEL_PORT', '3055'], data: ['BASEROW_PORT', '8085'] }[tool];
+  const known = { posts: ['POSTIZ_PORT', '4007'], steps: ['N8N_PORT', '5678'], slides: ['CAROUSEL_PORT', '3055'], data: ['BASEROW_PORT', '8085'], crm: ['TWENTY_PORT', '3020'] }[tool];
   return known ? `http://localhost:${port(...known)}` : '';
 }
 
@@ -184,10 +191,17 @@ const start = () => once(async () => {
     say('The workflow is in n8n, switched off. Open Workflows, run it once by hand, then publish it.');
   }
   for (let n = 0; n < 30 && !await answers(`${hub()}/health`); n += 1) await wait(2000);
+  await keepPower();
   await enter();
 });
 
-const stop = () => once(() => run('docker', ['compose', 'stop'], repo(), say));
+/** Parts sleep when nobody needs them. This small helper goes on when you close the window, so your scheduled posts still go out. A second one stops by itself. */
+async function keepPower() {
+  const python = await findPython();
+  if (python) spawn(python, ['ge.py', 'power'], { cwd: repo(), env, detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+}
+
+const stop = () => once(() => run('docker', ['compose', '--profile', 'makers', '--profile', 'clips', '--profile', 'crm', 'stop'], repo(), say));
 
 /** Opens your screens, already signed in. */
 async function enter() {
@@ -202,6 +216,7 @@ async function enter() {
 async function home() {
   closeTool();
   if (repo() && existsSync(join(repo(), '.ge/state.json')) && await answers(`${hub()}/health`)) {
+    await keepPower();
     try { return await enter(); } catch { /* the start screen explains what to do */ }
   }
   await window.loadURL(SETUP);

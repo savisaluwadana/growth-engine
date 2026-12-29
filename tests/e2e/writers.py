@@ -54,7 +54,7 @@ os.environ.update(GE_POSTIZ_URL=postiz.url, GE_HUB_URL=f"http://127.0.0.1:{HUB}"
 
 
 def use_env(key):
-    (work / "env").write_text(f"BASEROW_EMAIL=writers-{os.getpid()}@example.com\nBASEROW_PASSWORD=writers-password-123\nHUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\nHUB_PORT={HUB}\n"
+    (work / "env").write_text(f"BASEROW_EMAIL=writers-{os.getpid()}@example.com\nBASEROW_PASSWORD=writers-password-123\nHUB_TOKEN=test-hub-token\nCOMPOSE_PROFILES=makers\nDASHBOARD_KEY=test-dashboard-key\nHUB_PORT={HUB}\n"
                               f"POSTIZ_API_KEY=test-postiz-key\n" + (f"LLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n" if key else ""))
     return Settings()
 

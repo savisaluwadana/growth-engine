@@ -192,6 +192,10 @@ def receive(rows, slug, event):
         values["Meeting"] = (data.get("meeting") or {}).get("starts_at") or "booked, time not known"
     with ONE_AT_A_TIME:
         old = next(iter(rows.list("leads", Key=key)), None)
+        values["To CRM"] = True
+        if old and old["CRM ID"]:  # Twenty owns these now
+            for field in ("Name", "Company", "Email", *(["Stage"] if old["CRM deal"] else [])):
+                values.pop(field)
         rows.change("leads", old["id"], values) if old else rows.add("leads", {**values, "Key": key, "Brand": [brand["id"]]})
     return "saved"
 

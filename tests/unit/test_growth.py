@@ -1,10 +1,11 @@
 """Quick tests that need nothing running:  python3 -m unittest discover tests/unit"""
+import base64
 import json
 import os
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,7 +14,7 @@ work = Path(tempfile.mkdtemp())
 os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
 (work / "env").write_text("DASHBOARD_KEY=secret-dashboard\nPOSTIZ_API_KEY=secret-postiz\nLLM_API_KEY=secret-llm\nLLM_MODEL=a/model\nLLM_BASE_URL=https://ai.test/v1/\n")
 
-from growth import analytics, baserow, brands, config, research, workflow  # noqa: E402
+from growth import analytics, baserow, brands, config, crm, keeper, power, research, workflow  # noqa: E402
 from growth.config import Problem, Settings  # noqa: E402
 
 GOOD = {"slug": "a", "name": "A", "audience": "x", "offer": "x", "tone": "x", "postiz_group": "A"}
@@ -101,6 +102,106 @@ class Numbers(unittest.TestCase):
         new, first = analytics.gains([row(29, 150), row(27, 100), row(28, 90), row(29, 7, 2)], today)
         self.assertEqual(sorted((g[0], g[1], g[2]) for g in new), [(0, 1, 50), (0, 2, 7), (2, 1, 100)])
         self.assertEqual(first, {1: 2, 2: 0})
+
+
+class Sleeping(unittest.TestCase):
+    """The hub decides, a stand-in for Docker obeys, and a clock that we move ourselves."""
+
+    def setUp(self):
+        for name in ("power.json", "queue.json", "wanted.json", "keeper.json"):
+            (config.STATE_DIR / name).unlink(missing_ok=True)
+        self.now, self.up, self.done, self.posts, self.broken = 1_800_000_000.0, {"hub", "baserow"}, [], [], False
+        settings = Settings()
+        settings.values["COMPOSE_PROFILES"] = "makers"
+        self.power = power.Power(settings, lambda: self.now)
+        self.keeper = keeper.Keeper(self.docker, lambda: self.now, lambda *_, **__: None)
+        real = power.request
+        power.request = self.postiz
+        self.addCleanup(setattr, power, "request", real)
+
+    def docker(self, what, *more, timeout=0):
+        if what == "ps":
+            return "\n".join(json.dumps({"Service": s, "State": "running", "Health": ""}) for s in self.up)
+        services = {s for s in more if s[0] != "-" and s != "60"}
+        self.done.append((what, services))
+        self.up = self.up | services if what == "up" else self.up - services
+        return ""
+
+    def postiz(self, *_, **__):
+        if self.broken:
+            raise OSError("away")
+        date = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+        return {"posts": [{"publishDate": date(t), "state": s} for t, s in self.posts]}
+
+    def go(self, minutes, needs=()):
+        for _ in range(int(minutes * 2)):
+            self.now += 30
+            self.keeper.round()
+            self.power.decide(dict(needs))
+        self.keeper.round()
+        return {p for p in power.PARTS if set(power.PARTS[p]["services"]) <= self.up}
+
+    def test_only_what_is_needed_runs_and_then_sleeps(self):
+        self.assertEqual(self.go(15), set())
+        self.assertEqual(self.go(2, {"makers": "x", "posting": "x"}), {"makers", "posting"})
+        self.assertEqual(self.go(2, {"workflow": "x", "posting": "x"}), {"makers", "posting", "workflow"})
+        self.assertEqual(self.go(15), set())
+        self.assertLessEqual({"hub", "baserow"}, self.up)
+
+    def test_it_wakes_before_a_scheduled_post_and_waits_until_it_is_out(self):
+        self.go(2, {"posting": "x"})
+        out = self.now + 3 * 3600
+        self.posts = [(out, "QUEUE")]
+        self.assertEqual(self.go(20), set())
+        while self.now < out - 660:
+            self.assertEqual(self.go(1), set())
+        self.assertEqual(self.go(3), {"posting"})
+        self.assertEqual(self.go(20), {"posting"})  # past its time, but Postiz still says it waits
+        self.posts = [(out, "PUBLISHED")]
+        self.assertEqual(self.go(25), set())
+
+    def test_when_the_schedule_cannot_be_read_postiz_stays_awake(self):
+        self.go(2, {"posting": "x"})
+        self.broken = True
+        self.assertEqual(self.go(60), {"posting"})
+
+    def test_a_silent_hub_or_a_stopped_platform_changes_nothing(self):
+        self.go(2, {"posting": "x"})
+        self.now += 600
+        self.keeper.round()
+        self.assertIn("postiz", self.up)
+        self.up = set()
+        self.assertEqual(self.keeper.round(), "stopped")
+        self.assertEqual(self.up, set())
+
+    def test_off_stays_off_and_an_unknown_name_is_ignored(self):
+        with self.assertRaises(Problem):
+            self.power.wake("crm")
+        self.power.choose("crm", "auto")
+        self.assertEqual(self.go(14), {"crm"})  # Postiz ran once to read the schedule, and sleeps again
+        self.power.choose("crm", "off")
+        self.assertEqual(self.go(1), set())
+        config.save_private("wanted.json", {"at": self.now, "awake": ["baserow", "../../x", "rm"]})
+        self.done.clear()
+        self.keeper.round()
+        self.assertEqual(self.done, [])
+
+    def test_postiz_is_not_asked_too_often(self):
+        asked, real = [], self.postiz
+        power.request = lambda *a, **k: (asked.append(1), real())[1]
+        self.posts = [(self.now + 5 * 86400, "QUEUE")]
+        self.power.choose("posting", "on")
+        self.go(60)
+        self.assertLess(len(asked), 70)  # Postiz allows 90 in an hour, and the makers and n8n need some too
+
+
+class Customers(unittest.TestCase):
+    def test_a_key_says_its_workspace(self):
+        body = base64.urlsafe_b64encode(json.dumps({"workspaceId": "w1", "type": "API_KEY"}).encode()).decode().rstrip("=")
+        self.assertEqual(crm.workspace_of(f"a.{body}.c"), "w1")
+        for bad in ("", "a.b.c", "sk-123"):
+            with self.assertRaises(Problem):
+                crm.workspace_of(bad)
 
 
 class Research(unittest.TestCase):
