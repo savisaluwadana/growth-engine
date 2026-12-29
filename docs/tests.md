@@ -7,6 +7,7 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 - **Test 1:** one approved brief becomes one draft per channel
 - **Test 3:** two brands in one run, and each account gets only its own text
 - **Test 4:** Postiz goes down, or loses its answer after saving. The next run finishes the job with no duplicate
+- The 2 minute timer picks up an approved brief by itself and makes one draft
 - Banned claims, wrong groups, missing brands and refusals stop the brief with a note
 - Research results are saved once, using last30days sample data
 
