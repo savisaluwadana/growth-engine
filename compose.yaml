@@ -192,7 +192,10 @@ services:
       GE_CAROUSEL_URL: http://carousel:3000
       GE_RENDER_URL: http://video:3060
       GE_CLIPS_URL: http://openshorts:8000
+      GE_IN_DOCKER: "1"
       TZ: ${TIMEZONE:-Asia/Colombo}
+    # Lets the hub use an MCP server that runs on your own computer.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       - "127.0.0.1:${HUB_PORT:-8090}:8090"
     volumes:

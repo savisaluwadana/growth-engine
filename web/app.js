@@ -73,7 +73,7 @@ function mark(space) {
 
 // ---- Side panel ----
 
-const VIEWS = [['today', 'Today'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings']];
+const VIEWS = [['today', 'Today'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings'], ['connections', 'Connections']];
 const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sales', 'Sales emails'], ['slides', 'Slide editor'], ['steps', 'Workflows'], ['data', 'All data']];
 
 function rail(open) {
@@ -87,7 +87,8 @@ function rail(open) {
   $('rail').replaceChildren(
     app ? h('div', { class: 'drag' }) : '',
     h('button', { type: 'button', class: 'switch', popovertarget: 'menu', 'aria-label': `Workspace: ${space.name}. Change it` }, mark(space), h('b', {}, space.name), icon('switch')), menu,
-    h('ul', {}, VIEWS.map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
+    h('ul', {}, VIEWS.slice(0, -1).map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
+    h('div', {}, h('div', { class: 'group' }, 'All workspaces'), h('ul', {}, link('connections', 'Connections', 0, !open && view === 'connections', () => go(slug, 'connections')))),
     h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
     h('div', { class: 'foot', role: 'group', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this computer']].map(([id, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(theme === id), onclick() {
       theme = id;
@@ -124,6 +125,7 @@ async function load() {
   document.title = `${next.name}: Growth Engine`;
   rail();
   if (view === 'settings') return settings();
+  if (view === 'connections') return connections();
   data = await api(`workspace/${slug}`);
   draw();
   // Look again while something is being made, but never while you are typing.
@@ -148,6 +150,8 @@ function draw() {
 // ---- Ideas ----
 
 const FORMAT = { text: 'Text post', image: 'Picture', carousel: 'Carousel', video: 'Video', clips: 'Clips from a long video' };
+const VISUALS = { design: 'Brand design (free)', pictures: 'AI pictures (paid)', clip: 'Opens with an AI video (paid)' };
+const WRITERS = { model: 'AI model, by itself', app: 'Claude Code or Codex, when I ask' };
 const STATUS = { draft: 'Waiting for you', approved: 'Being made', drafted: 'In Postiz', error: 'Needs a fix', rejected: 'Rejected' };
 
 const media = (file, controls) => (file.video ? h('video', { src: file.path + (controls ? '' : '#t=2'), controls, preload: 'metadata', muted: !controls, playsinline: true })
@@ -176,13 +180,13 @@ const about = (b) => [h('p', {}, b.angle || b.source_video), b.note ? h('p', { c
 /** One line, for the list on Today. */
 const idea = (b) => h('article', { class: 'row pictured' },
   b.files.length ? h('button', { type: 'button', class: 'thumb', 'aria-label': `Look at ${b.title}`, onclick: () => look(b) }, media(b.files[0])) : h('span', { class: 'thumb', 'aria-hidden': 'true' }, icon(b.format)),
-  h('div', {}, h('h3', {}, b.title), h('div', { class: 'facts' }, stateOf(b), h('span', {}, FORMAT[b.format]), b.files.length > 1 ? h('span', {}, `${b.files.length} slides`) : null), about(b)),
+  h('div', {}, h('h3', {}, b.title), h('div', { class: 'facts' }, stateOf(b), h('span', {}, FORMAT[b.format]), b.visuals !== 'design' ? h('span', {}, b.visuals === 'clip' ? 'AI video opening' : 'AI pictures') : null, b.by_app ? h('span', {}, 'Made by your AI app') : null, b.files.length > 1 ? h('span', {}, `${b.files.length} slides`) : null), about(b)),
   h('div', { class: 'does' }, ideaButtons(b, true)));
 
 /** One card, for Ideas, where the pictures matter most. */
 const card = (b) => h('article', { class: 'card' },
   b.files.length ? h('button', { type: 'button', class: b.files.length > 1 ? 'stage many' : 'stage', 'aria-label': `Look at ${b.title}`, onclick: () => look(b) }, b.files.slice(0, 3).map((f) => media(f))) : h('div', { class: 'stage blank' }, icon(b.format)),
-  h('div', { class: 'body' }, h('div', { class: 'facts' }, stateOf(b), h('span', {}, FORMAT[b.format])), h('h3', {}, b.title), about(b)),
+  h('div', { class: 'body' }, h('div', { class: 'facts' }, stateOf(b), h('span', {}, FORMAT[b.format]), b.visuals !== 'design' ? h('span', {}, b.visuals === 'clip' ? 'AI video opening' : 'AI pictures') : null, b.by_app ? h('span', {}, 'Made by your AI app') : null), h('h3', {}, b.title), about(b)),
   h('div', { class: 'does' }, ideaButtons(b, true)));
 
 function look(b) {
@@ -199,7 +203,7 @@ function editIdea(b = { format: 'carousel' }) {
   const form = h('form', { method: 'dialog', async onsubmit(event) {
     event.preventDefault();
     try {
-      await api(`brief/${slug}`, { id: b.id, title: field('title').value, format: field('format').value, angle: field('angle').value, offer: field('offer').value,
+      await api(`brief/${slug}`, { id: b.id, title: field('title').value, format: field('format').value, visuals: field('visuals').value, angle: field('angle').value, offer: field('offer').value,
         source_video: field('source_video').value, may_use: field('may_use').checked });
       $('dialog').close();
       toast('Saved. Approve it when you are ready.');
@@ -208,12 +212,20 @@ function editIdea(b = { format: 'carousel' }) {
   } },
   text('title', 'Title', b.title),
   choose('format', 'What to make', Object.entries(FORMAT), b.format, { onchange: turn }),
+  h('div', { id: 'seen', class: data.paid || (b.visuals || 'design') !== 'design' ? null : 'off' }, choose('visuals', 'Pictures', Object.entries(VISUALS), b.visuals || 'design'), h('small', {}, 'Paid ones use the service under Connections, up to the monthly limit of this workspace.')),
   h('div', { id: 'long', class: 'field' }, h('label', { for: 'f-source_video' }, 'Link of the long video'), h('input', { id: 'f-source_video', name: 'source_video', type: 'url', value: b.source_video || '' }),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'may_use', checked: b.may_use }), 'This video is mine, or I have permission to use it')),
   area('angle', 'What should it tell people?', b.angle, 'Start with their problem, then the useful part.'),
   text('offer', 'What should they do next?', b.offer, 'Leave this empty to use the usual offer.'),
   h('div', { class: 'end' }, h('span', { class: 'problem', role: 'alert' }), button('Cancel', () => $('dialog').close()), h('button', { class: 'button main' }, 'Save')));
-  function turn() { form.querySelector('#long').hidden = field('format').value !== 'clips'; }
+  function turn() {
+    const what = field('format').value;
+    form.querySelector('#long').hidden = what !== 'clips';
+    form.querySelector('#seen').hidden = ['text', 'clips'].includes(what);
+    const opening = field('visuals').querySelector('[value=clip]');
+    opening.disabled = what !== 'video';
+    if (opening.disabled && field('visuals').value === 'clip') field('visuals').value = 'design';
+  }
   dialog(b.id ? 'Edit idea' : 'New idea', false, form);
   turn();
 }
@@ -343,7 +355,7 @@ const SOURCE = { reddit: 'Reddit', youtube: 'YouTube', hackernews: 'Hacker News'
 const panel = (title, words, ...content) => h('div', { class: 'panel' }, h('div', {}, h('h2', {}, title), h('p', {}, words)), h('div', {}, content));
 
 async function settings() {
-  const { brand: b, look, music, voices, sources, platforms } = await api(`settings/${slug}`);
+  const { brand: b, look, music, voices, sources, platforms, usual_limit: usual, spent } = await api(`settings/${slug}`);
   const colours = { ...look, ...b.look }, sound = { music: 'calm', effects: true, ...b.sound };
   const speaks = voices[(b.language || 'English').toLowerCase()] || [];
   const channels = h('div', { class: 'field' }, h('span', { class: 'name' }, 'Channels'), h('small', {}, 'Loading from Postiz'));
@@ -355,6 +367,7 @@ async function settings() {
       facts: lines(f.facts.value), banned_claims: lines(f.banned.value),
       look: { ...b.look, background: f.background.value.toUpperCase(), text: f.ink.value.toUpperCase(), accent: f.accent.value.toUpperCase() },
       sound: { ...b.sound, voice: f.voice.value, music: f.music.value, effects: f.effects.checked },
+      ai: { writer: f.writer.value, video_design: f.video_design.value, monthly_limit: Number(f.limit.value) || 0 },
       research: { ...b.research, sources: sources.filter((s) => f[`source-${s}`].checked), searches: lines(f.searches.value) } };
     if (found) {
       save.channels = found.filter((c) => f[`channel-${c.id}`]?.checked).map((c) => ({ ...(b.channels || []).find((x) => x.postiz_channel_id === c.id), platform: c.platform, postiz_channel_id: c.id }));
@@ -371,6 +384,10 @@ async function settings() {
     h('div', { class: 'pair' }, choose('voice', 'Voice in videos', [...speaks.map((v) => [v, v.slice(3).replace(/^./, (c) => c.toUpperCase()) + (v[1] === 'f' ? ', woman' : ', man') + (v[0] === 'b' ? ', British' : '')]), ['none', 'No voice']], sound.voice || speaks[0] || 'none'),
       choose('music', 'Music in videos', [...new Set([...music, sound.music])].map((m) => [m, m === 'none' ? 'No music' : m.replace(/^./, (c) => c.toUpperCase())]), sound.music)),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'effects', checked: sound.effects }), 'Soft sound when the scene changes')),
+  panel('Who does the work', 'You approve the ideas and publish the drafts, whoever writes.', choose('writer', 'Who writes the posts', Object.entries(WRITERS), b.ai?.writer || 'model'),
+    choose('video_design', 'How videos look', [['ai', 'Designed for each idea'], ['template', 'Always the simple brand template']], b.ai?.video_design || 'ai')),
+  panel('Extra: paid AI pictures and videos', 'Used only for ideas where you choose them.', text('limit', 'Most to spend each month, in US dollars', b.ai?.monthly_limit ?? usual,
+    `${spent ? `${dollars(spent.cost)} used this month. ` : ''}Write 0 to switch it off. The last piece can go a little over the limit.`, { type: 'number', min: 0, max: 1000, step: '0.5' })),
   panel('Research', 'Where to look for customer problems.', area('searches', 'Usual topics, one per line, five at most', (b.research?.searches || []).join('\n')),
     h('div', { class: 'field' }, h('span', { class: 'name' }, 'Where to look'), sources.map((s) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: `source-${s}`, checked: (b.research?.sources || ['reddit', 'hackernews']).includes(s) }), SOURCE[s] || s)))),
   panel('This workspace', 'Switching it off keeps everything in it.', h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: 'active', checked: b.active !== false }), 'Switched on. When it is off, nothing is made or drafted for it.')),
@@ -384,6 +401,112 @@ async function settings() {
       ...mine.map((c) => h('label', { class: 'tick' }, h('input', { type: 'checkbox', name: `channel-${c.id}`, checked: used.includes(c.id) }), `${c.name} (${c.platform})${c.broken ? ', reconnect it in Postiz' : ''}`)),
       h('small', {}, mine.length ? `Only channels in the Postiz group "${b.postiz_group}" are shown, so ventures never mix.` : `Connect a channel in Postiz and put it in a group named "${b.postiz_group}". Then it appears here.`));
   } catch (error) { if (error.message) channels.replaceChildren(h('span', { class: 'name' }, 'Channels'), h('small', {}, error.message)); }
+}
+
+// ---- Connections ----
+
+const dollars = (value) => `$${value.toFixed(2)}`;
+const HOW = { picture: 'AI pictures', video: 'AI video openings' };
+
+/** Chooses what makes pictures or videos: an OpenRouter model, or a tool of a connected service. */
+function maker(kind, all) {
+  const now = all.use[kind] || {}, place = h('div', { class: 'field' }), wrong = h('p', { class: 'problem', role: 'alert' });
+  const who = h('select', { 'aria-label': `What makes ${HOW[kind]}`, onchange: turn }, h('option', { value: '' }, 'Nothing yet'),
+    h('option', { value: 'openrouter', selected: now.kind === 'openrouter', disabled: !all.openrouter }, all.openrouter ? 'OpenRouter' : 'OpenRouter (add its key first)'), all.mcp.map((c) => h('option', { value: c.id, selected: now.connection === c.id }, c.name)));
+  let read = () => null;
+  async function turn() {
+    wrong.textContent = '';
+    read = () => null;
+    if (!who.value) return place.replaceChildren();
+    place.replaceChildren(h('small', {}, 'Loading'));
+    const chosen = who.value;
+    try {
+      if (chosen === 'openrouter') {
+        const list = await api(`models/${kind}`);
+        const model = h('select', {}, h('option', { value: '' }, 'Choose a model'), list.map((m) => h('option', { value: m.id, selected: m.id === now.model }, m.name)));
+        read = () => ({ kind: 'openrouter', model: model.value });
+        if (who.value === chosen) place.replaceChildren(wrap(`${kind}-model`, 'Model', model, 'Prices differ a lot. Check the model on openrouter.ai first.'));
+      } else {
+        const list = await api(`tools/${chosen}`);
+        const mine = now.connection === chosen ? now : {};
+        const send = h('textarea', { class: 'code', spellcheck: 'false' });
+        const tool = h('select', { onchange: () => { send.value = JSON.stringify(list.find((t) => t.name === tool.value)?.arguments || {}, null, 2); about.textContent = list.find((t) => t.name === tool.value)?.about || ''; } },
+          h('option', { value: '' }, 'Choose a tool'), list.map((t) => h('option', { value: t.name, selected: t.name === mine.tool }, t.name)));
+        const about = h('small', {}, list.find((t) => t.name === mine.tool)?.about || '');
+        send.value = mine.arguments ? JSON.stringify(mine.arguments, null, 2) : '';
+        read = () => { let given; try { given = JSON.parse(send.value); } catch { throw new Error('What to send is not correct JSON yet.'); } return { kind: 'mcp', connection: chosen, tool: tool.value, arguments: given }; };
+        if (who.value === chosen) place.replaceChildren(wrap(`${kind}-tool`, 'Tool', tool), about, wrap(`${kind}-send`, 'What to send', send, 'The app fills in {prompt}, {ratio} and {seconds}. Add anything else the service needs, such as the name of its model.'));
+      }
+    } catch (error) { place.replaceChildren(h('small', { class: 'problem' }, error.message)); }
+  }
+  turn();
+  const act = [button('Save', async () => { try { await api(`use/${kind}`, { use: read() }); toast('Saved.'); await load(); } catch (error) { wrong.textContent = error.message; } }, true)];
+  if (kind === 'picture' && now.kind) act.push(button('Make a test picture', () => tryPicture()));
+  return [who, place, wrong, h('div', { class: 'does' }, act)];
+}
+
+function tryPicture() {
+  const shown = h('div', { class: 'reel' }), wrong = h('span', { class: 'problem', role: 'alert' });
+  const form = h('form', { async onsubmit(event) {
+    event.preventDefault();
+    const go = form.querySelector('.main');
+    go.disabled = true; go.textContent = 'Making it'; wrong.textContent = '';
+    try {
+      const made = await api('try', { prompt: form.elements.prompt.value });
+      shown.replaceChildren(h('img', { src: made.picture, alt: 'Test picture' }));
+      toast(made.cost === null ? 'Done. This service does not tell its price.' : `Done. It cost ${made.cost < .01 ? 'less than $0.01' : dollars(made.cost)}.`);
+    } catch (error) { wrong.textContent = error.message; }
+    go.disabled = false; go.textContent = 'Make one picture';
+  } }, area('prompt', 'What should it show?', 'A small clothing shop at night with one warm lamp on, seen from the street, calm mood.', 'This makes one real picture and costs what one picture costs.'), shown,
+  h('div', { class: 'end' }, wrong, h('button', { class: 'button main' }, 'Make one picture')));
+  dialog('Test picture', false, form);
+}
+
+function addConnection() {
+  const form = h('form', { async onsubmit(event) {
+    event.preventDefault();
+    const f = form.elements, go = form.querySelector('.main');
+    go.disabled = true;
+    try { await api('connect', { name: f.name.value, url: f.url.value, auth: f.auth.value, key: f.key.value }); $('dialog').close(); toast('Connected. Now choose what it makes.'); await load(); } catch (error) { form.querySelector('.problem').textContent = error.message; }
+    go.disabled = false;
+  } },
+  h('div', { class: 'does' }, h('button', { type: 'button', class: 'button', onclick() { Object.assign(form.elements.name, { value: 'fal' }); form.elements.url.value = 'https://mcp.fal.ai/mcp'; form.elements.auth.value = 'bearer'; form.elements.key.focus(); } }, 'Fill in fal')),
+  text('name', 'Name', ''), text('url', 'Address of its MCP server', '', 'It usually ends with /mcp. One on your own computer works too, such as http://localhost:3000/mcp.', { type: 'url', placeholder: 'https://' }),
+  choose('auth', 'How it signs in', [['bearer', 'Key (the usual way)'], ['x-api-key', 'Key in X-API-Key'], ['none', 'No key']], 'bearer'), text('key', 'Key', '', 'Saved only on this computer. Services with a browser sign-in only, such as Higgsfield, connect in Nod instead.', { type: 'password', autocomplete: 'off' }),
+  h('div', { class: 'end' }, h('span', { class: 'problem', role: 'alert' }), button('Cancel', () => $('dialog').close()), h('button', { class: 'button main' }, 'Connect')));
+  dialog('Add an MCP connection', false, form);
+}
+
+/** A command with a button to copy it. */
+const copyable = (value) => h('div', { class: 'copy' }, h('pre', {}, value), button('Copy', async () => { await navigator.clipboard.writeText(value); toast('Copied.'); }, 'plain'));
+
+async function connections() {
+  const all = await api('connections');
+  const key = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'OpenRouter key', placeholder: all.openrouter ? 'A key is saved. Paste a new one to change it.' : 'Paste your OpenRouter key' });
+  const used = all.spending.filter((x) => x.pieces), extra = Object.keys(all.use).length || all.mcp.length;
+  $('page').replaceChildren(head('Connections', 'Two ways to write posts and design videos. Choose one for each workspace, and change it whenever you like.'),
+    h('div', { class: 'panels' },
+      panel('1. AI model with a key', 'Works by itself, day and night. DeepSeek through OpenRouter is a cheap choice.',
+        h('div', { class: 'facts' }, h('span', { class: `state ${all.model_ready ? 'drafted' : 'draft'}` }, all.model_ready ? all.words : 'No key yet')),
+        h('small', { class: 'soft' }, 'It writes the words and designs each HyperFrames video. Set the key and the model on the start screen, or in the .env file.')),
+      panel('2. Your AI app, through MCP', 'Claude Code or Codex works with your own plan, so you need no key here. It works when you ask it.',
+        h('small', { class: 'soft' }, 'Run one of these once. YOUR_HUB_TOKEN is the HUB_TOKEN in your .env file.'),
+        h('h3', {}, 'Claude Code'), copyable(`claude mcp add --transport http growth-engine ${all.hub} --header "Authorization: Bearer YOUR_HUB_TOKEN"`),
+        h('h3', {}, 'Codex'), copyable(`export GROWTH_HUB_TOKEN=YOUR_HUB_TOKEN\ncodex mcp add growth-engine --url ${all.hub} --bearer-token-env-var GROWTH_HUB_TOKEN`),
+        h('h3', {}, 'Then ask it'), copyable(`Use growth-engine. Take the approved ideas of ${all.writers[0]?.slug || 'my-brand'}, design the videos with HyperFrames, look at each preview and improve it, then save the videos and the captions.`)),
+      panel('Who writes for each workspace', 'Everything becomes a draft, whoever writes it.', h('div', { class: 'rows' }, all.writers.map((w) => {
+        const pick = h('select', { 'aria-label': `Who writes for ${w.name}`, async onchange() {
+          try { await api(`writer/${w.slug}`, { writer: pick.value }); toast('Saved.'); } catch (error) { toast(error.message); }
+        } }, Object.entries(WRITERS).map(([id, label]) => h('option', { value: id, selected: id === w.writer }, label)));
+        return h('div', { class: 'row' }, h('h3', {}, w.name), pick);
+      }))),
+      h('details', { class: 'panel extra', open: Boolean(extra) }, h('summary', {}, h('h2', {}, 'Extra: paid AI pictures and videos'), h('p', {}, 'For realistic pictures and film. Switched off until you give a workspace a monthly limit in its settings.')),
+        h('div', { class: 'fields' }, h('h3', {}, 'OpenRouter key'), h('div', { class: 'search near' }, key, button('Save key', async () => { await api('openrouter-key', { key: key.value }); toast('Saved.'); await load(); })),
+          h('h3', {}, HOW.picture), maker('picture', all), h('h3', {}, HOW.video), maker('video', all),
+          h('h3', {}, 'Other picture and video services'), all.mcp.length ? h('div', { class: 'rows' }, all.mcp.map((c) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, c.name), h('p', {}, c.url)),
+            button('Remove', async () => { await api('disconnect', { id: c.id }); toast('Removed.'); await load(); }, 'plain')))) : null,
+          h('div', { class: 'does' }, button([icon('plus'), 'Add an MCP connection'], addConnection)),
+          used.length ? [h('h3', {}, 'Spent this month'), h('div', { class: 'rows' }, used.map((x) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, x.name), h('p', {}, `${x.pieces} made${x.unpriced ? `, ${x.unpriced} without a known price` : ''}`)), h('b', {}, dollars(x.cost)))))] : null))));
 }
 
 function signIn() {

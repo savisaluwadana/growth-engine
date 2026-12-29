@@ -1,0 +1,29 @@
+.s1, .s3 { background: var(--background); }
+.s2 { background: color-mix(in srgb, var(--background) 82%, var(--text)); }
+.s4 { background: var(--accent); color: var(--background); }
+.words { position: absolute; left: 130px; right: 130px; top: 290px; }
+h1 { font-size: 124px; }
+.up { animation: up .6s cubic-bezier(.2,.8,.2,1) both; }
+.late { animation-delay: .5s; }
+.later { animation-delay: .9s; }
+.phone { position: absolute; left: 230px; top: 860px; width: 620px; height: 1160px; border-radius: 84px; border: 14px solid var(--text); background: color-mix(in srgb, var(--background) 88%, var(--text)); padding: 90px 44px; display: flex; flex-direction: column; gap: 30px; animation: lift 6s cubic-bezier(.1,.7,.3,1) both; }
+.say { height: 96px; border-radius: 48px; background: var(--accent); animation: pop .45s cubic-bezier(.3,1.5,.5,1) both; }
+.a { width: 380px; } .b { width: 470px; animation-delay: .45s; } .c { width: 300px; animation-delay: .8s; } .d { width: 420px; animation-delay: 1.15s; }
+.moon { position: absolute; right: 90px; top: 720px; width: 190px; height: 190px; animation: drift 7s linear both; }
+.clock { position: absolute; left: 190px; top: 700px; width: 700px; height: 700px; }
+.hand { transform-origin: 350px 350px; animation: turn 6s cubic-bezier(.3,.1,.4,1) both; }
+.short { animation-name: turnshort; }
+.path { stroke-dasharray: 1600; animation: draw 1.4s ease-out .2s both; }
+.shelf { position: absolute; left: 130px; top: 800px; width: 820px; height: 620px; }
+.box { animation: drop .5s cubic-bezier(.3,1.4,.5,1) both; }
+.two { animation-delay: .25s; } .three { animation-delay: .5s; }
+.go { position: absolute; left: 130px; top: 960px; width: 820px; height: 420px; animation: drift 6s linear both; }
+.big { font-size: 150px; }
+@keyframes up { from { opacity: 0; transform: translateY(70px); } to { opacity: 1; transform: none; } }
+@keyframes lift { from { transform: translateY(260px) rotate(3deg); } to { transform: translateY(0) rotate(-2deg); } }
+@keyframes pop { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: none; } }
+@keyframes drift { from { transform: translateX(0); } to { transform: translateX(-46px); } }
+@keyframes turn { from { transform: rotate(0deg); } to { transform: rotate(720deg); } }
+@keyframes turnshort { from { transform: rotate(0deg); } to { transform: rotate(210deg); } }
+@keyframes draw { from { stroke-dashoffset: 1600; } to { stroke-dashoffset: 0; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-160px); } to { opacity: 1; transform: none; } }

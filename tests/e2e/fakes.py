@@ -113,6 +113,13 @@ class LlmHandler(Handler):
         if self.server.fake.reply:
             return self.answer(200, {"choices": [{"message": {"content": self.server.fake.reply}}]})
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+        if "You are a motion designer" in system:
+            if self.server.fake.design:
+                return self.answer(200, {"choices": [{"message": {"content": self.server.fake.design.pop(0)}}]})
+            scenes = json.loads(user[:user.rindex("}\n\nYour last answer")] + "}" if "Your last answer" in user else user)["scenes"]
+            text = "=== CSS ===\n.w { position: absolute; left: 130px; right: 190px; top: 400px; animation: up .5s both; }\nh1 { font-size: 110px; }\n@keyframes up { from { opacity: 0; } to { opacity: 1; } }\n"
+            text += "".join(f"=== SCENE {n} ===\n<div class=\"w\"><h1>{s['title']}</h1></div>\n" for n, s in enumerate(scenes, 1))
+            return self.answer(200, {"choices": [{"message": {"content": f"```\n{text}```"}}]})
         if "You write the words for" in system:
             least = int(re.search(r"Give (\d+) to", system).group(1))
             words = self.server.fake.parts or [
@@ -139,7 +146,7 @@ def postiz(channels):
 
 def llm():
     fake = Fake(LlmHandler)
-    fake.calls, fake.reply, fake.parts = [], None, None
+    fake.calls, fake.reply, fake.parts, fake.design = [], None, None, []
     return fake
 
 
@@ -170,4 +177,107 @@ class ClipsHandler(Handler):
 def clips(video):
     fake = Fake(ClipsHandler)
     fake.video, fake.jobs, fake.asked = video, [], 0
+    return fake
+
+
+class RouterHandler(Handler):
+    """OpenRouter's picture and video services, as in its documentation."""
+
+    def key_ok(self):
+        if self.headers.get("Authorization") != "Bearer router-key-123456789":
+            self.answer(401, {"error": {"code": 401, "message": "No auth"}})
+            return False
+        return True
+
+    def do_GET(self):
+        fake = self.server.fake
+        if self.path == "/other-place/video.mp4":  # a different host would hold the file
+            fake.leaked = fake.leaked or bool(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+            return self.wfile.write(fake.video)
+        if not self.key_ok():
+            return
+        if self.path == "/images/models":
+            return self.answer(200, {"data": [{"id": "test/picture", "name": "Test Picture"}]})
+        if self.path == "/videos/models":
+            return self.answer(200, {"data": [{"id": "test/video", "name": "Test Video", "supported_durations": [4, 8], "supported_aspect_ratios": ["16:9", "9:16"],
+                                               "supported_resolutions": ["720p", "1080p"], "generate_audio": True}]})
+        if self.path.startswith("/videos/job-1/content"):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/other-place/video.mp4")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if self.path == "/videos/job-1":
+            fake.polls += 1
+            if fake.polls == 1:
+                return self.answer(503, {"error": {"message": "busy"}})
+            if fake.polls == 2:
+                return self.answer(200, {"id": "job-1", "status": "in_progress"})
+            return self.answer(200, {"id": "job-1", "status": "completed", "usage": {"cost": 0.4}, "unsigned_urls": [f"{fake.url}/videos/job-1/content?index=0"]})
+        self.answer(404, {})
+
+    def do_POST(self):
+        fake, body = self.server.fake, self.body()
+        if not self.key_ok():
+            return
+        fake.paid.append((self.path, body, self.headers.get("Idempotency-Key")))
+        if fake.fail:
+            return self.answer(*fake.fail)
+        if self.path == "/images":
+            import base64
+            return self.answer(200, {"data": [{"b64_json": base64.b64encode(fake.picture).decode(), "media_type": "image/png"}], "usage": {"cost": 0.04}})
+        self.answer(202, {"id": "job-1", "status": "pending", "polling_url": f"{fake.url}/videos/job-1"})
+
+
+def router(picture, video):
+    fake = Fake(RouterHandler)
+    fake.picture, fake.video, fake.paid, fake.polls, fake.fail, fake.leaked = picture, video, [], 0, None, False
+    return fake
+
+
+class FalHandler(Handler):
+    """An MCP service with the tools that fal documents. It answers as an event stream."""
+    TOOLS = [{"name": n, "description": n, "inputSchema": {"type": "object", "properties": p, "required": list(p)}} for n, p in (
+        ("run_model", {"endpoint_id": {"type": "string"}, "input": {"type": "object"}}), ("submit_job", {"endpoint_id": {"type": "string"}, "input": {"type": "object"}}),
+        ("check_job", {"endpoint_id": {"type": "string"}, "request_id": {"type": "string"}}), ("get_job_result", {"endpoint_id": {"type": "string"}, "request_id": {"type": "string"}}))]
+
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(self.server.fake.video if self.path.endswith("mp4") else self.server.fake.picture)
+
+    def do_POST(self):
+        fake, message = self.server.fake, self.body()
+        if self.headers.get("Authorization") != "Bearer fal-key":
+            return self.answer(401, {"error": "bad key"})
+        if "id" not in message:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        name, given = message.get("params", {}).get("name"), message.get("params", {}).get("arguments")
+        if message["method"] == "initialize":
+            result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "fal", "version": "1"}}
+        elif message["method"] == "tools/list":
+            result = {"tools": self.TOOLS}
+        else:
+            fake.used.append((name, given))
+            data = {"run_model": {"status": "completed", "result": {"images": [{"url": f"{fake.url}/files/one.png", "width": 8}]}},
+                    "submit_job": {"request_id": "r-1", "status": "IN_QUEUE", "status_url": "https://queue.fal.run/x/status"},
+                    "check_job": {"status": "COMPLETED" if sum(u[0] == "check_job" for u in fake.used) > 1 else "IN_PROGRESS", "response_url": "https://queue.fal.run/x"},
+                    "get_job_result": {"video": {"url": f"{fake.url}/files/clip.mp4"}}}[name]
+            if fake.evil:
+                data = {"status": "completed", "result": {"images": [{"url": fake.evil}]}}
+            result = {"content": [{"type": "text", "text": json.dumps(data)}]}
+        text = f"event: message\ndata: {json.dumps({'jsonrpc': '2.0', 'method': 'notifications/progress', 'params': {}})}\n\nevent: message\ndata: {json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': result})}\n\n".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Mcp-Session-Id", "s1")
+        self.end_headers()
+        self.wfile.write(text)
+
+
+def fal(picture, video):
+    fake = Fake(FalHandler)
+    fake.picture, fake.video, fake.used, fake.evil = picture, video, [], ""
     return fake

@@ -38,6 +38,8 @@ flowchart TB
   nod["Nod<br/>four bots you chat with"]:::agent
   sell["Sellbird<br/>sales team, one copy per brand"]:::agent
   l30["last30days<br/>public posts, last 30 days"]:::agent
+  app["Claude Code or Codex<br/>designs videos, writes posts"]:::agent
+  llm["AI model such as DeepSeek<br/>does the same by itself"]:::agent
   hub["Hub<br/>safe tools, makers, results"]:::tool
   base[("Baserow<br/>shared memory for all brands")]:::tool
   ok{{"You approve the idea"}}:::you
@@ -49,6 +51,8 @@ flowchart TB
   pub{{"You publish"}}:::you
 
   nod --> hub
+  app -- "MCP" --> hub
+  llm -- "key" --> hub
   sell --> hub
   hub --> base
   l30 --> base
@@ -85,6 +89,8 @@ Purple parts find and suggest. Green parts store and make. Grey parts are your d
 3. **No duplicates.** If something fails halfway, the next run finishes the job without posting twice.
 4. **Private by default.** Every address is open to your own computer only.
 
+How to use DeepSeek, Claude Code or Codex: [docs/ai-writers.md](docs/ai-writers.md)
+
 More detail, limits and reasons: [docs/how-it-works.md](docs/how-it-works.md)
 
 ## How each workflow works
@@ -114,10 +120,11 @@ More detail, limits and reasons: [docs/how-it-works.md](docs/how-it-works.md)
 ### 4. Videos with sound
 
 1. The brief's format is *video*, and you approve it.
-2. The AI writes 4 to 6 scenes, with words for the screen and for the voice.
-3. Kokoro speaks each line. The length of the voice decides how long each scene stays.
-4. HyperFrames renders a 1080 x 1920 video with music and soft effects, at a normal social media volume.
-5. It goes to Postiz, and workflow 2 continues at step 3.
+2. The writer of that workspace makes the scenes: an **AI model** by itself, or **Claude Code or Codex** when you ask it. It writes the words and designs the drawings and motion.
+3. The design is checked in a real browser. Scripts, links, cut off words and invented numbers are refused. Claude Code and Codex get pictures of their own video, so they can improve it.
+4. Kokoro speaks each line. The length of the voice decides how long each scene stays.
+5. HyperFrames renders a 1080 x 1920 video with music and soft effects, at a normal social media volume.
+6. It goes to Postiz, and workflow 2 continues at step 3.
 
 ### 5. Clips from a long video
 
@@ -159,7 +166,7 @@ These are the times in [nod/setup-prompt.md](nod/setup-prompt.md). Change them a
 
 - Docker Desktop, with at least 8 GB of memory for Docker. Give it more if you use the makers.
 - Python 3.12 or newer, and Git
-- An API key for an AI model (OpenRouter by default)
+- An API key for an AI model (OpenRouter by default), or Claude Code or Codex connected through MCP
 - For Sellbird: a Claude or ChatGPT plan, and a separate mailbox for each brand
 
 ## Step 1: the core

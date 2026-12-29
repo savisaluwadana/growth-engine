@@ -14,6 +14,10 @@ class Problem(Exception):
     """An error the person can fix. Shown without a stack trace."""
 
 
+class Trouble(Problem):
+    """Something is away for a moment. Work that was already paid for can be asked again later."""
+
+
 def read_env(path):
     values = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():

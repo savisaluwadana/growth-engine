@@ -2,6 +2,7 @@
 
 This is the only place in the hub that can approve things, so it has its own key. Nod's key does not work here.
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -11,7 +12,7 @@ import time
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import unquote, urlsplit
 
-from . import brands, research
+from . import ai, brands, generate, research
 from .config import ROOT, STATE_DIR, Problem
 from .http import HttpError, request, send
 
@@ -23,7 +24,7 @@ POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 
           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 DAYS = 30
 EDITABLE = {"name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts", "banned_claims", "channels", "research",
-            "look", "sound", "sales"}
+            "look", "sound", "ai", "sales"}
 
 
 def picked(row, field):
@@ -38,6 +39,14 @@ def files_of(brief):
         return []
     return [{"path": m["path"], "video": m["path"].split("?")[0].endswith(".mp4")} for m in found
             if isinstance(m, dict) and str(m.get("path", "")).startswith("http")] if isinstance(found, list) else []
+
+
+def by_app(brief):
+    """True when Claude Code, Codex or another connected app made the words or the video."""
+    try:
+        return json.loads(brief["Media"] or "{}").get("by") == "app"
+    except (ValueError, AttributeError):
+        return False
 
 
 class Dashboard:
@@ -171,9 +180,9 @@ class Dashboard:
         captions = {p["id"]: p for p in posts}
         return {
             "briefs": [{"id": r["id"], "title": r["Title"], "angle": r["Angle"] or "", "offer": r["Offer"] or "", "status": picked(r, "Status"),
-                        "format": picked(r, "Format") or "text", "note": r["Note"] or "", "source_video": r["Source video"] or "",
+                        "format": picked(r, "Format") or "text", "visuals": picked(r, "Visuals") or "design", "note": r["Note"] or "", "source_video": r["Source video"] or "",
                         "may_use": bool(r["I may use this video"]), "making": picked(r, "Media status") != "ready", "files": files_of(r),
-                        "captions": [{"channel": channel(p), "text": p["Caption"] or ""} for p in posts
+                        "by_app": by_app(r), "captions": [{"channel": channel(p), "text": p["Caption"] or ""} for p in posts
                                      if p["Brief"] and p["Brief"][0]["id"] == r["id"]]}
                        for r in reversed(of("briefs"))],
             "findings": [{"id": r["id"], "title": r["Title"], "summary": r["Summary"] or "", "source": r["Source"] or "",
@@ -185,10 +194,11 @@ class Dashboard:
             "results": [{"title": r["Title"], "caption": (captions.get(i) or {}).get("Caption") or "", "measured_on": r["Measured on"],
                          **{k.lower(): float(r[k] or 0) for k in ("Views", "Clicks", "Replies", "Likes")}}
                         for i, r in sorted(latest.items(), key=lambda x: -float(x[1]["Views"] or 0))[:100]],
-            "research": self.hub.tools().jobs.get(slug)}
+            "research": self.hub.tools().jobs.get(slug), "paid": self.file(slug).get("ai", {}).get("monthly_limit", generate.USUAL_LIMIT) > 0}
 
     def see_settings(self, slug):
-        return {"brand": self.file(slug), "look": brands.LOOK, "music": brands.MUSIC, "voices": brands.VOICES,
+        return {"brand": self.file(slug), "usual_limit": generate.USUAL_LIMIT, "spent": generate.spent(self.rows, self.hub.tools().brand(slug)["id"]) if self.file(slug).get("active", True) else None,
+                "look": brands.LOOK, "music": brands.MUSIC, "voices": brands.VOICES,
                 "platforms": list(brands.PLATFORMS), "sources": sorted(brands.SOURCES)}
 
     def see_channels(self):
@@ -213,7 +223,8 @@ class Dashboard:
                 return True
             except OSError:
                 return False
-        add("AI model", s.get("LLM_API_KEY") and s.get("LLM_MODEL"), "Add the AI key and the model name.")
+        if any(b.get("ai", {}).get("writer", "model") == "model" for b in brands.load()):
+            add("AI model", s.get("LLM_API_KEY") and s.get("LLM_MODEL"), "Add the AI key and the model name, or let your AI app write in every workspace.")
         add("Postiz key", s.get("POSTIZ_API_KEY"), "Create it in Postiz: Settings > Developers > Public API.")
         add("Postiz", runs(s.postiz_url), "Postiz is not running, or still starting.")
         parts = s.get("COMPOSE_PROFILES").split(",")
@@ -224,7 +235,57 @@ class Dashboard:
             add("Clips", runs(f"{s.clips_url}/health"), "OpenShorts is not running, or still starting.")
         return out
 
+    def see_connections(self):
+        """Everything except the keys."""
+        data, names = generate.load(), {r["id"]: r["Name"] for r in self.rows.list("brands")}
+        s = self.hub.settings
+        return {"openrouter": bool(generate.key(s)), "words": s.get("LLM_MODEL"), "mcp": [{k: c[k] for k in ("id", "name", "url")} for c in data["mcp"]], "use": data["use"],
+                "spending": [{"name": name, **generate.spent(self.rows, i)} for i, name in names.items()], "hub": f"{s.hub_url}/mcp", "model_ready": ai.ready(s),
+                "writers": [{"slug": b["slug"], "name": b["name"], "writer": b.get("ai", {}).get("writer", "model")} for b in brands.load()]}
+
+    def see_models(self, kind):
+        return generate.models(self.hub.settings, kind)
+
+    def see_tools(self, ident):
+        return generate.tools(ident, "video")
+
     # ---- Changing ----
+
+    def do_openrouter_key(self, given):
+        token = str(given.get("key") or "").strip()
+        if token and not re.fullmatch(r"[!-~]{16,300}", token):
+            raise Problem("That does not look like an OpenRouter key.")
+        with self.lock:
+            generate.save({**generate.load(), "key": token})
+        return {"ok": True}
+
+    def do_connect(self, given):
+        with self.lock:
+            return {"id": generate.add_connection(*(str(given.get(k) or "") for k in ("name", "url", "auth", "key")))}
+
+    def do_disconnect(self, given):
+        with self.lock:
+            generate.remove_connection(given.get("id"))
+        return {"ok": True}
+
+    def do_use(self, kind, given):
+        with self.lock:
+            generate.choose(kind, given.get("use"))
+        return {"ok": True}
+
+    def do_writer(self, slug, given):
+        brand = self.file(slug)
+        return self.save({**brand, "ai": {**brand.get("ai", {}), "writer": given.get("writer")}})
+
+    def do_try(self, given):
+        """Makes one real picture, so you see what you get. It costs what one picture costs."""
+        prompt = " ".join(str(given.get("prompt") or "").split())[:700]
+        if len(prompt) < 5:
+            raise Problem("Say what the picture should show.")
+        data, cost, service = generate.picture(self.hub.settings, prompt, "4:5")
+        generate.note(self.rows, None, "Test picture", "picture", service, cost)
+        kind = generate.ending(data)
+        return {"picture": f"data:image/{'jpeg' if kind == 'jpg' else kind};base64,{base64.b64encode(data).decode()}", "cost": cost, "service": service}
 
     def own(self, table, slug, row_id):
         """The row, but only if it belongs to this one workspace."""
@@ -243,7 +304,14 @@ class Dashboard:
             raise Problem("Add the full link of the long video.")
         if text["format"] != "clips" and not text["angle"]:
             raise Problem("Say what this post should tell people.")
-        values = {"Title": text["title"][:150], "Angle": text["angle"][:2000], "Offer": text["offer"][:500], "Format": text["format"],
+        visuals = given.get("visuals") or "design"
+        if visuals not in ("design", "pictures", "clip") or (visuals == "clip" and text["format"] != "video"):
+            raise Problem("An AI video opening only works for videos.")
+        if text["format"] in ("text", "clips"):
+            visuals = "design"
+        if visuals != "design":
+            generate.chosen("video" if visuals == "clip" else "picture")
+        values = {"Visuals": visuals, "Title": text["title"][:150], "Angle": text["angle"][:2000], "Offer": text["offer"][:500], "Format": text["format"],
                   "Source video": text["source_video"], "I may use this video": given.get("may_use") is True}
         if not given.get("id"):
             brand = self.hub.tools().brand(slug)
@@ -254,8 +322,13 @@ class Dashboard:
         clip = any("/clip-" in f["path"] for f in files_of(row))
         if clip and values["Format"] != "video":
             raise Problem("A clip from a long video has to stay a video.")
-        if not clip and any((row[k] or "") != values[k] for k in ("Title", "Angle", "Offer")) or picked(row, "Format") != values["Format"]:
-            values.update({"Media": "", "Media status": None})  # old pictures no longer fit the new words
+        if not clip and any((row[k] or "") != values[k] for k in ("Title", "Angle", "Offer")) or picked(row, "Format") != values["Format"] \
+                or (picked(row, "Visuals") or "design") != visuals:
+            generate.forget(row["id"])
+            values.update({"Media": "", "Media status": None, "Words ready": False})  # old pictures no longer fit the new words
+            for post in self.hub.tools().of("content", slug):
+                if not post["Postiz post ID"] and [b["id"] for b in post["Brief"]] == [row["id"]]:
+                    self.rows.change("content", post["id"], {"Caption": "", "Status": "writing"})
         self.rows.change("briefs", row["id"], values)
         return {"id": row["id"]}
 
@@ -273,6 +346,7 @@ class Dashboard:
         elif choice == "restore" and status == "rejected":
             change = {"Status": "draft", "Note": ""}
         elif choice == "remake" and status in ("draft", "error", "approved") and not any("/clip-" in f["path"] for f in files_of(row)):
+            generate.forget(row["id"])
             change = {"Status": "approved", "Note": "", "Media": "", "Media status": None}
         else:
             raise Problem("This idea has moved on. Reload the page.")

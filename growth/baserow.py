@@ -10,6 +10,7 @@ DATABASE = "Growth Engine"
 def text(name): return {"name": name, "type": "text"}
 def long(name): return {"name": name, "type": "long_text"}
 def number(name): return {"name": name, "type": "number", "number_decimal_places": 0}
+def money(name): return {"name": name, "type": "number", "number_decimal_places": 4}
 def yes_no(name): return {"name": name, "type": "boolean"}
 def day(name): return {"name": name, "type": "date", "date_format": "ISO"}
 def moment(name): return {"name": name, "type": "date", "date_format": "ISO", "date_include_time": True}
@@ -25,7 +26,7 @@ def select(name, **options):
 # The first field of each table is its main column.
 TABLES = {
     "brands": [text("Slug"), text("Name"), long("Audience"), long("Offer"), long("Tone"), text("Language"),
-               long("Facts"), long("Banned claims"), text("Postiz group"), yes_no("Active")],
+               long("Facts"), long("Banned claims"), text("Postiz group"), text("Writer"), yes_no("Active")],
     "channels": [text("Key"), link("Brand", "brands"), text("Platform"), text("Postiz channel ID"),
                  number("Max length"), yes_no("Active")],
     "pain_points": [text("Title"), link("Brand", "brands"), long("Summary"), number("Strength")],
@@ -36,8 +37,9 @@ TABLES = {
                select("Status", draft="gray", approved="blue", drafted="green", error="red", rejected="light-gray"),
                long("Angle"), long("Offer"), long("Note"),
                select("Format", text="gray", image="blue", carousel="purple", video="orange", clips="yellow"),
+               select("Visuals", design="gray", pictures="purple", clip="orange"),
                url("Source video"), yes_no("I may use this video"),
-               select("Media status", making="yellow", ready="green"), long("Media")],
+               select("Media status", making="yellow", ready="green"), long("Media"), yes_no("Words ready")],
     "content": [text("Key"), link("Brand", "brands"), link("Brief", "briefs"), link("Channel", "channels"),
                 select("Status", writing="gray", ready="blue", drafted="green"), long("Caption"),
                 text("Postiz post ID"), moment("Drafted at")],
@@ -45,6 +47,7 @@ TABLES = {
                 number("Views"), number("Clicks"), number("Replies"), number("Likes"), long("All numbers"), text("Key")],
     "leads": [text("Name"), link("Brand", "brands"), text("Company"), text("Email"), text("Stage"), text("Intent"),
               long("Last reply"), yes_no("Needs you"), text("Meeting"), yes_no("Learned"), moment("Updated"), text("Key")],
+    "spending": [text("Title"), link("Brand", "brands"), text("What"), text("Service"), money("Cost"), moment("When")],
     "skills": [text("Name"), select("Status", new="blue", accepted="green", rejected="red", installed="gray"),
                text("Repo"), text("Folder"), long("Why"), text("Risk"), long("Scan notes"), text("Commit"), text("Key")],
 }

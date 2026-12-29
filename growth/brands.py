@@ -14,12 +14,14 @@ PLATFORMS = {
 }
 SOURCES = {"reddit", "hackernews", "github", "youtube", "x"}
 KEYS = {"slug", "name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts",
-        "banned_claims", "channels", "research", "look", "sound", "sales"}
+        "banned_claims", "channels", "research", "look", "sound", "ai", "sales"}
 LOOK = {"background": "#101418", "text": "#FFFFFF", "accent": "#FFB020", "font": "Inter"}
 MUSIC = ("calm", "bright", "steady", "none")
 # The voices that speak each language. The first one is used when the brand file names none.
 VOICES = {"english": ("af_heart", "af_nova", "af_sky", "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george"),
           "spanish": ("ef_dora",), "french": ("ff_siwis",), "hindi": ("hf_alpha",), "italian": ("if_sara",), "portuguese": ("pf_dora",)}
+# The first choice is the usual one. "app" means Claude Code, Codex or another app that is connected through MCP.
+AI = {"writer": ("model", "app"), "video_design": ("ai", "template")}
 SALES = {"sender_name", "sender_role", "sender_email", "email_provider", "website", "booking_url", "pricing", "benefits",
          "postal_address", "industries", "titles", "places", "company_size", "max_emails_a_day", "warmup_started",
          "do_not_contact", "claude_or_codex"}
@@ -51,7 +53,7 @@ def load(folder=None):
 
 # The order of a brand file written by the dashboard, with a short note for each part.
 LAYOUT = (("slug", "name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts", "banned_claims"),
-          (("research", "What to search for"), ("look", "How pictures and videos look"), ("sound", "Sound for videos"),
+          (("research", "What to search for"), ("look", "How pictures and videos look"), ("sound", "Sound for videos"), ("ai", "Who writes (model or app), who designs videos (ai or template), and the monthly limit for paid AI pictures in US dollars"),
            ("sales", "For Sellbird, the sales team. See docs/outreach.md")))
 
 
@@ -134,6 +136,12 @@ def check(brand, file_name):
             problems.append(f"[sound] music: there is no file music/{music}")
     if not isinstance(sound.get("effects", True), bool):
         problems.append("[sound] effects must be true or false")
+    own = brand.get("ai", {})
+    limit = own.get("monthly_limit", 0)
+    problems += [f'"{k}" is not a known [ai] setting' for k in own.keys() - {"monthly_limit", *AI}]
+    problems += [f"[ai] {k} must be one of: {', '.join(v)}" for k, v in AI.items() if own.get(k, v[0]) not in v]
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 <= limit <= 1000:
+        problems.append("[ai] monthly_limit must be a number from 0 to 1000")
     problems += [f'"{k}" is not a known [sales] setting' for k in brand.get("sales", {}).keys() - SALES]
     return problems
 
@@ -148,7 +156,7 @@ def sync(rows, brands):
             "Slug": brand["slug"], "Name": brand["name"], "Audience": brand["audience"], "Offer": brand["offer"],
             "Tone": brand["tone"], "Language": brand.get("language", "English"),
             "Facts": "\n".join(brand.get("facts", [])), "Banned claims": "\n".join(brand.get("banned_claims", [])),
-            "Postiz group": brand["postiz_group"], "Active": brand.get("active", True)}
+            "Postiz group": brand["postiz_group"], "Writer": brand.get("ai", {}).get("writer", "model"), "Active": brand.get("active", True)}
         row = rows.change("brands", known[brand["slug"]]["id"], values) if brand["slug"] in known \
             else rows.add("brands", values)
         keep_brands.add(brand["slug"])

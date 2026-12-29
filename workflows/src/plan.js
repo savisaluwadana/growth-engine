@@ -22,6 +22,10 @@ for (const brief of briefs) {
   if (!brand || !brand.Active) { stop('This brand is switched off. Check its brand file.'); continue; }
   if (!(brief.Angle || '').trim()) { stop('Fill in the angle: what should this post say?'); continue; }
 
+  // "app" means Claude Code, Codex or another connected app writes the words. The hub tells the person when it waits for that.
+  if (brand.Writer === 'app' && !brief['Words ready']) continue;
+  if (!brief['Words ready'] && !__LLM_MODEL__) { stop('No AI model is set. Add its key, or let your AI app write for this workspace.'); continue; }
+
   let media = [];
   if (format !== 'text') {
     try { media = JSON.parse(brief.Media); } catch { media = []; }
@@ -54,6 +58,7 @@ for (const brief of briefs) {
       postiz_channel_id: channel['Postiz channel ID'],
       max_length: Number(channel['Max length']) || 500,
       format,
+      ai_visuals: Boolean(brief.Visuals?.value) && brief.Visuals.value !== 'design',
       media: media.map((m) => ({ id: m.id, path: m.path })),
       brief: { title: brief.Title, angle: brief.Angle, offer: brief.Offer || '' },
       brand: {

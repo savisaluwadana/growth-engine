@@ -119,6 +119,21 @@ section > h2 { margin-bottom: 12px; }
 .search input { flex: 1; min-width: 0; }
 
 /* Forms */
+.off { display: none; }
+.copy { display: flex; gap: 8px; align-items: start; }
+.copy pre { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.extra { display: block; }
+.extra summary { cursor: pointer; }
+.extra summary h2 { display: inline; }
+.extra summary p { color: var(--soft); margin-top: 4px; }
+.extra .fields { display: grid; gap: 14px; padding-top: 22px; }
+.extra .fields > h3:not(:first-child) { margin-top: 12px; }
+.near { margin-bottom: 0 !important; }
+.soft { color: var(--soft); font-size: 13px; }
+#seen small { color: var(--soft); font-size: 13px; }
+.code, pre { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+textarea.code { min-height: 150px; }
+pre { margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--wash); overflow-x: auto; }
 form { display: grid; gap: 18px; }
 .field { display: grid; gap: 6px; }
 .field label:not(.tick), .field .name { font-weight: 550; }
@@ -133,9 +148,9 @@ input[type=checkbox] { accent-color: var(--main); width: 15px; height: 15px; mar
 .tick { display: flex; gap: 9px; align-items: start; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
 .panel { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px 48px; padding: 30px 0; border-top: 1px solid var(--line); }
-.panel:first-of-type { border-top: 0; padding-top: 4px; }
+.panels > .panel:first-child, form > .panel:first-of-type { border-top: 0; padding-top: 4px; }
 .panel > div:first-child p { color: var(--soft); margin-top: 4px; }
-.panel > div:last-child { display: grid; gap: 18px; }
+.panel > div:last-child:not(.fields) { display: grid; gap: 18px; }
 .end { display: flex; gap: 8px; justify-content: end; align-items: center; }
 .end .problem { flex: 1; }
 .save { position: sticky; bottom: -90px; background: var(--page); border-top: 1px solid var(--line); padding: 14px 0; }

@@ -7,7 +7,7 @@ const settings = {
   instagram: { post_type: 'post' },
   'instagram-standalone': { post_type: 'post' },
   x: { who_can_reply_post: 'everyone' },
-  youtube: { title: job.brief.title.slice(0, 100), type: 'public', selfDeclaredMadeForKids: 'no', tags: [] },
+  youtube: { title: job.brief.title.slice(0, 100), type: 'public', selfDeclaredMadeForKids: 'no', tags: [], made_with_ai: job.ai_visuals === true },
   // Only you can see it until you change this in Postiz. TikTok requires that for apps it has not reviewed yet.
   tiktok: {
     title: job.brief.title.slice(0, 90), privacy_level: 'SELF_ONLY', duet: false, stitch: false, comment: true, autoAddMusic: 'no',

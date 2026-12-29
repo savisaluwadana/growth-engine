@@ -23,6 +23,13 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 - Replies become findings without names, and results are saved once a day per post
 - An unsafe or unchecked skill is not installed
 
+**Who writes**, with the real Baserow, n8n and HyperFrames (`tests/e2e/writers.py`, 31 checks):
+
+- A model's design becomes a real video. A script and cut off words are refused, and after three bad tries the template is used. The model was a **stand-in**.
+- With no AI key at all, a video, slides and captions went from the MCP tools to Postiz drafts
+- The real Claude Code connected to the hub, and the official MCP client used its tools. Claude Code did **not design a video by itself** yet.
+- Paid pictures and videos: limits, no double charge, and keys that go nowhere else (`tests/e2e/generate.py`). OpenRouter and fal were **stand-ins**.
+
 **The screens and the Mac app**, on Linux:
 
 - 28 checks with the real Baserow: signing in, approving, keeping workspaces apart, settings and new workspaces

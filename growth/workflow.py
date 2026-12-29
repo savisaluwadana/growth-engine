@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 
+from . import ai
 from .config import ROOT, Problem
 
 WORKFLOW_ID = "growthBriefToDraft"
@@ -14,7 +15,7 @@ CREDENTIALS = {"baserow": ("growthBaserow", "Growth: Baserow"), "postiz": ("grow
 def credentials(settings, state):
     values = {"baserow": f"Token {state['token']}",
               "postiz": settings.need("POSTIZ_API_KEY", "Create one in Postiz: Settings > Developers > Public API."),
-              "llm": f"Bearer {settings.need('LLM_API_KEY')}"}
+              "llm": f"Bearer {settings.get('LLM_API_KEY') or 'none'}"}
     return [{"id": CREDENTIALS[k][0], "name": CREDENTIALS[k][1], "type": "httpHeaderAuth",
              "data": {"name": "Authorization", "value": v}} for k, v in values.items()]
 
@@ -33,7 +34,7 @@ def build(settings, state):
 
     def code(name, file, position):
         source = (ROOT / "workflows/src" / file).read_text(encoding="utf-8")
-        source = source.replace("__LLM_MODEL__", json.dumps(settings.need("LLM_MODEL")))
+        source = source.replace("__LLM_MODEL__", json.dumps(settings.get("LLM_MODEL") if ai.ready(settings) else ""))
         add(name, "code", 2, {"jsCode": source}, position)
 
     def http(name, credential, method, url, position, body=None, retry=True, timeout=30000, **extra):

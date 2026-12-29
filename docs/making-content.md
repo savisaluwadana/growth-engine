@@ -10,6 +10,8 @@ In the **briefs** table, choose a **Format** and set Status to **approved**.
 | video | HyperFrames and Kokoro | A 1080 x 1920 video with a voice, music and sound effects |
 | clips | OpenShorts | Several short clips from one long video |
 
+Words and video designs come from an AI model, or from Claude Code or Codex. See [ai-writers.md](ai-writers.md).
+
 The hub makes the file first, and "Media status" becomes ready. Then n8n writes the captions and puts everything in Postiz as drafts.
 
 ## Good to know

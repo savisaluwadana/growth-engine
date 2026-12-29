@@ -9,11 +9,11 @@ def ready(settings):
     return bool(settings.get("LLM_API_KEY") and settings.get("LLM_MODEL"))
 
 
-def ask(settings, system, user):
+def ask(settings, system, user, timeout=120):
     answer = request("POST", f"{settings.get('LLM_BASE_URL').rstrip('/')}/chat/completions", {
         "model": settings.need("LLM_MODEL"),
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-    }, {"Authorization": f"Bearer {settings.need('LLM_API_KEY')}"}, timeout=120)
+    }, {"Authorization": f"Bearer {settings.need('LLM_API_KEY')}"}, timeout=timeout)
     try:
         return answer["choices"][0]["message"]["content"].strip()
     except (KeyError, IndexError, TypeError, AttributeError):

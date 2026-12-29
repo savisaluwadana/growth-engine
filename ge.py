@@ -6,7 +6,7 @@ import sys
 if sys.version_info < (3, 12):
     sys.exit("Growth Engine needs Python 3.12 or newer.")
 
-from growth import baserow, brands, hub, nod, research, results, sales, skills, workflow
+from growth import ai, baserow, brands, hub, nod, research, results, sales, skills, workflow
 from growth.config import Problem, Settings, create_env, load_state, save_state
 from growth.http import HttpError, Unreachable, request, send
 
@@ -162,6 +162,8 @@ def cmd_check(_):
         return f"{len(live)} channels, and every brand uses its own"
 
     def model():
+        if not ai.ready(settings) and all(b.get("ai", {}).get("writer", "model") == "app" for b in brands.load()):
+            return "not needed: your AI app writes for every brand"
         settings.need("LLM_API_KEY")
         return settings.need("LLM_MODEL")
 
