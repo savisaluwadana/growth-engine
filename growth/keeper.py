@@ -10,12 +10,14 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from .config import ROOT, STATE_DIR, Problem, app_keys, save_private
+from .cloud import Cloud
+from .config import ROOT, STATE_DIR, Problem, Settings, app_keys, save_private
 from .power import PARTS, read
 
 EVERY = 10
 PROFILES = [x for p in PARTS.values() if p.get("profile") for x in ("--profile", p["profile"])]
 STALE = 120  # an older wish of the hub is ignored
+LOST = 2700  # a rented server does not wait longer than this for a hub that does not answer
 
 
 def compose(*arguments, timeout=60):
@@ -39,6 +41,21 @@ def free_memory():
         return None
 
 
+def copy_postiz():
+    """A copy of your calendar and connected accounts, made each time Postiz goes to sleep. The last 14 days are kept."""
+    folder = STATE_DIR / "backups"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    new, path = folder / "postiz.new", folder / f"postiz-{time.strftime('%Y-%m-%d')}.dump"
+    new.touch(mode=0o600)
+    with new.open("wb") as file:
+        done = subprocess.run(["docker", "compose", "exec", "-T", "postiz-db", "pg_dump", "-U", "postiz", "-Fc", "postiz"], cwd=ROOT, stdout=file, stderr=subprocess.PIPE, timeout=300)
+    if done.returncode or new.stat().st_size < 100:
+        raise Problem(f"Postiz's data could not be copied: {done.stderr[-200:].decode(errors='replace')}")
+    new.replace(path)
+    for old in sorted(folder.glob("postiz-*.dump"))[:-14]:
+        old.unlink()
+
+
 def look(run=compose):
     """The services that run, and those that also passed their own health check."""
     up, ready = set(), set()
@@ -52,8 +69,8 @@ def look(run=compose):
 
 
 class Keeper:
-    def __init__(self, run=compose, clock=time.time, say=print, memory=free_memory):
-        self.memory = memory
+    def __init__(self, run=compose, clock=time.time, say=print, memory=free_memory, copy=None, cloud=None):
+        self.memory, self.copy, self.cloud, self.alive, self.leaving = memory, copy, cloud, clock(), False
         self.run, self.clock, self.say, self.errors, self.rest, self.ready = run, clock, say, {}, {}, ()
 
     def tell(self, ready):
@@ -61,6 +78,32 @@ class Keeper:
         save_private("keeper.json", {"at": self.clock(), "ready": sorted(ready), "errors": self.errors, "free": self.memory()})
 
     def round(self):
+        said = self.parts()
+        if self.cloud:
+            self.server(said)
+        return said
+
+    def server(self, said):
+        """Only on a rented server: does what the hub decided in machine.py."""
+        if said == "ok":
+            self.alive = self.clock()
+        wish = read("wanted.json").get("machine") or {}
+        lost = self.clock() - self.alive > LOST
+        if said != "ok" and not lost:
+            return
+        if not lost:
+            self.cloud.tell(wish.get("wake_at"))  # also while it runs, so a sudden stop never loses the next post
+        if not wish.get("off") and not lost or self.leaving:
+            return
+        self.say(f"{time.strftime('%H:%M:%S')} " + ("The hub has been silent for too long, so" if lost else "Nothing left to do, so") + " the server saves a copy and switches off", flush=True)
+        try:
+            self.cloud.save_copy()
+        except (Problem, OSError) as error:
+            self.say(f"  The copy was not saved: {error}", flush=True)
+        self.cloud.switch_off()
+        self.leaving = True
+
+    def parts(self):
         up, ready = look(self.run)
         if "hub" not in up:  # you stopped the platform, so leave everything alone
             return "stopped"
@@ -76,6 +119,11 @@ class Keeper:
             if wanted and not set(services) <= up:
                 self.do(part, f"Waking {about['name']}", "up", "-d", *services, timeout=3600)  # the first time downloads a lot
             elif not wanted and set(services) & up:
+                if part == "posting" and self.copy and "postiz-db" in up:
+                    try:
+                        self.copy()
+                    except (Problem, OSError, subprocess.TimeoutExpired) as error:
+                        self.say(f"  {error}", flush=True)
                 self.do(part, f"{about['name']} goes to sleep", "stop", "-t", "60", *services, timeout=400)
         _, ready = look(self.run)
         self.tell(ready)
@@ -119,7 +167,9 @@ def serve():
     lock = only_one()
     if not lock:
         return print("The keeper is already running.")
-    mine, keeper = version(), Keeper()
+    settings = Settings()
+    server = Cloud(settings) if settings.get("ON_DEMAND").lower() == "true" else None
+    mine, keeper = version(), Keeper(copy=copy_postiz, cloud=server)
     print("Parts that nobody needs now go to sleep, and wake up by themselves. Stop this with Ctrl+C.")
     while True:
         try:

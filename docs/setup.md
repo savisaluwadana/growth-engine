@@ -10,7 +10,15 @@ After you create your Postiz account, set `POSTIZ_DISABLE_REGISTRATION=true` in 
 
 ## Instagram pictures
 
-Drafts work with local storage. To publish on Instagram, Meta must be able to download the picture from the internet. Set `POSTIZ_STORAGE_PROVIDER=cloudflare` and fill in the `CLOUDFLARE_` settings.
+Instagram, Facebook, Threads, TikTok and Pinterest fetch pictures and videos themselves, so the files must be on the internet. Drafts work without this, but publishing does not. LinkedIn, X and most others do not need it.
+
+1. Make a free Cloudflare account and a bucket under **R2**. Give the bucket a public address.
+2. Make an API token for that bucket.
+3. In `.env`, set `POSTIZ_STORAGE_PROVIDER=cloudflare`, fill in the five `CLOUDFLARE_` lines, and run `docker compose up -d`.
+
+Anyone who has the address of a file can see it. That is fine for posts, which are public anyway.
+
+If you add your own pictures inside Postiz, you need this for every network.
 
 ## The hub
 

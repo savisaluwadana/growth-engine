@@ -152,12 +152,13 @@ class Rows:
         with self.lock:
             self.base.execute("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - 3000")
 
-    def back_up(self, folder=STATE_DIR / "backups"):
-        """One copy a day, for two weeks."""
+    def back_up(self, folder=STATE_DIR / "backups", again=False):
+        """One copy a day, for two weeks. "again" makes today's copy new."""
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         copy = folder / f"growth-{date.today().isoformat()}.db"
-        if copy.exists():
+        if copy.exists() and not again:
             return False
+        copy.unlink(missing_ok=True)
         with self.lock:
             self.base.execute("VACUUM INTO ?", (str(copy),))
         copy.chmod(0o600)

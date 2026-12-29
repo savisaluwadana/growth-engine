@@ -244,6 +244,11 @@ if "--stay" in sys.argv:
                              ("power", "The platform", 'Postiz woke up. Putting "The message at 11pm" and 2 more in Postiz as drafts'), ("draft", "The platform", '"The message at 11pm" is in Postiz as 2 drafts'),
                              ("power", "The platform", "Postiz went to sleep. Nothing left to do"), ("decision", "You", 'rejected "Buy now, last chance": Too salesy'), ("idea", "claude-code", 'suggested "What to say when the size is sold out"')):
         rows.note(words, kind, ids[T] if kind != "power" else None, who)
+    if os.environ.get("AS_SERVER"):  # how it looks on a rented server
+        the_hub.machine.on, the_hub.machine.here = True, time.time()
+        the_hub.machine.saved.update(day=day(0), used=4800)
+        the_hub.settings.values["ADDRESS"] = "https://growth-engine.example.ts.net"
+        config.save_private("day.json", {"at": "08:30"})
     print("Open for looking", flush=True)
     since = {}
     while True:

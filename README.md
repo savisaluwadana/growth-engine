@@ -27,7 +27,11 @@ npm install
 npm start
 ```
 
-Guide: [docs/mac-app.md](docs/mac-app.md). It also works in a browser at http://localhost:8090. The steps below are the same work done in the Terminal.
+Guide: [docs/mac-app.md](docs/mac-app.md).
+
+**Rather on a server?** One script puts everything on an Azure server that switches itself off when nothing is left to do: [docs/azure.md](docs/azure.md).
+
+It also works in a browser at http://localhost:8090. The steps below are the same work done in the Terminal.
 
 ## Architecture
 
@@ -116,6 +120,8 @@ More: [docs/sleeping.md](docs/sleeping.md)
 2. last30days searches recent public posts for that brand's topics.
 3. The AI writes one line per finding in new words. The title, the link and that line are kept, not the full post.
 4. Findings appear under **Research** as *new*. You keep or drop them.
+
+**Start today** does this for all workspaces at once and suggests three ideas for each. Press it on the dashboard, or choose a daily time under **Activity**.
 
 ### 2. From idea to post
 

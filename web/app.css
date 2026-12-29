@@ -244,6 +244,7 @@ dialog .rows { margin: 8px 0 18px; }
   .strip { grid-template-columns: repeat(2, 1fr); }
   .strip button:nth-child(3) { border-left: 0; } .strip button:nth-child(n+3) { border-top: 1px solid var(--line); }
   .row, .panel { grid-template-columns: minmax(0, 1fr); }
+  .notice { flex-wrap: wrap; } .notice > div { flex: 1 1 70%; }
   .row.pictured { grid-template-columns: 76px minmax(0, 1fr); } .row.pictured .does { grid-column: 1 / -1; }
 }
 

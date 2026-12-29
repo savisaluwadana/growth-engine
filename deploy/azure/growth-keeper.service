@@ -1,0 +1,17 @@
+[Unit]
+Description=Growth Engine: starts and stops the parts, and switches this server off when nothing is left to do
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+User=growth
+WorkingDirectory=/opt/growth-engine
+# Azure gives a pass for this server to any program on it. The containers work with text from the internet, so they may not ask for one.
+ExecStartPre=+/bin/sh -c 'iptables -C DOCKER-USER -d 169.254.169.254 -j REJECT 2>/dev/null || iptables -I DOCKER-USER -d 169.254.169.254 -j REJECT'
+ExecStart=/usr/bin/python3 ge.py power
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

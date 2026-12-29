@@ -32,9 +32,9 @@ services:
     image: ghcr.io/gitroomhq/postiz-app:v2.31.0
     restart: unless-stopped
     environment:
-      MAIN_URL: http://localhost:${POSTIZ_PORT:-4007}
-      FRONTEND_URL: http://localhost:${POSTIZ_PORT:-4007}
-      NEXT_PUBLIC_BACKEND_URL: http://localhost:${POSTIZ_PORT:-4007}/api
+      MAIN_URL: ${POSTIZ_ADDRESS:-http://localhost:${POSTIZ_PORT:-4007}}
+      FRONTEND_URL: ${POSTIZ_ADDRESS:-http://localhost:${POSTIZ_PORT:-4007}}
+      NEXT_PUBLIC_BACKEND_URL: ${POSTIZ_ADDRESS:-http://localhost:${POSTIZ_PORT:-4007}}/api
       BACKEND_INTERNAL_URL: http://localhost:3000
       JWT_SECRET: ${POSTIZ_JWT_SECRET:?Run "python3 ge.py init" first}
       DATABASE_URL: postgresql://postiz:${POSTIZ_DB_PASSWORD:?Run "python3 ge.py init" first}@postiz-db:5432/postiz
@@ -64,8 +64,6 @@ services:
       THREADS_APP_SECRET: ${THREADS_APP_SECRET:-}
       X_API_KEY: ${X_API_KEY:-}
       X_API_SECRET: ${X_API_SECRET:-}
-    ports:
-      - "127.0.0.1:${POSTIZ_PORT:-4007}:5000"
     volumes:
       - postiz-config:/config
       - postiz-uploads:/uploads
@@ -74,6 +72,16 @@ services:
       postiz-db: { condition: service_healthy }
       postiz-redis: { condition: service_healthy }
       temporal: { condition: service_healthy }
+
+  # A very small door in front of Postiz. It shows pictures that are read from the disk, and corrects the sign-in cookie on a private address.
+  postiz-door:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTIZ_PORT:-4007}:8080"
+    volumes:
+      - ./docker/door.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [app]
 
   postiz-db:
     image: postgres:17-alpine
@@ -198,7 +206,7 @@ services:
     stop_grace_period: 120s
     environment: &twenty
       NODE_PORT: "3000"
-      SERVER_URL: http://localhost:${TWENTY_PORT:-3020}
+      SERVER_URL: ${TWENTY_ADDRESS:-http://localhost:${TWENTY_PORT:-3020}}
       PG_DATABASE_URL: postgres://twenty:${TWENTY_DB_PASSWORD:?Run "python3 ge.py init" first}@twenty-db:5432/twenty
       REDIS_URL: redis://twenty-redis:6379
       ENCRYPTION_KEY: ${TWENTY_ENCRYPTION_KEY:?Run "python3 ge.py init" first}

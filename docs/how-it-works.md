@@ -41,6 +41,7 @@ AI apps ────┘ <──────────────────�
 - **Code in the hub instead of n8n.** The same steps with fewer keys and no second place to configure. n8n is still there for extra workflows of your own.
 - **One maker for slides and videos.** Slides are one picture of each scene, so Open Carrusel is not needed.
 - **Postiz without Elasticsearch.** Its scheduler, Temporal, searches in the same Postgres server.
+- **A small door in front of Postiz.** Postiz refuses to read its own pictures through a private address. So the hub gives it the place on its disk, and the door shows the same picture to you. It also corrects the sign-in cookie on a private address.
 - **Checking every few seconds instead of webhooks**, so nothing is missed while the computer is off.
 - **The other projects are not copied here.** They run as separate services at fixed versions, which keeps updates and licences simple. Postiz and Sellbird are AGPL, and n8n, when you use it, has its own Sustainable Use licence, so check them before you sell this to others.
 - **Research keeps links, not posts.** Reddit limits commercial use of its data. Keep this for your own light research.

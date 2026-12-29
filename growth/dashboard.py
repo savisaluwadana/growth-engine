@@ -12,7 +12,7 @@ import time
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import unquote, urlsplit
 
-from . import ai, analytics, brands, crm, generate, mcp, media, power, research, store
+from . import ai, analytics, brands, crm, generate, mcp, media, posts, power, research, store
 from .config import ROOT, STATE_DIR, Problem
 from .http import HttpError, request, send
 
@@ -73,7 +73,14 @@ class Dashboard:
         """Stops other websites from reaching this through your browser."""
         host = handler.headers.get("Host") or ""
         origin = handler.headers.get("Origin")
+        here = self.address()
+        if here and host == urlsplit(here).netloc:
+            return origin in (None, here)
         return urlsplit(f"//{host}").hostname in ("localhost", "127.0.0.1") and origin in (None, f"http://{host}")
+
+    def address(self):
+        """Your private https address when this runs on a server, such as https://growth-engine.example.ts.net"""
+        return self.hub.settings.get("ADDRESS").rstrip("/")
 
     def sign_in(self, handler, given):
         with self.lock:
@@ -85,7 +92,7 @@ class Dashboard:
                 return self.answer(handler, 401, {"error": "That key is not right. Copy DASHBOARD_KEY from your .env file."})
         ticket = self.ticket(int(time.time()) + DAYS * 86400)
         self.answer(handler, 200, {"ok": True}, {
-            "Set-Cookie": f"growth-session={ticket}; Path=/; HttpOnly; SameSite=Strict; Max-Age={DAYS * 86400}"})
+            "Set-Cookie": f"growth-session={ticket}; Path=/; HttpOnly; SameSite=Strict; Max-Age={DAYS * 86400}" + ("; Secure" if self.address() and handler.headers.get("Host") == urlsplit(self.address()).netloc else "")})
 
     # ---- Requests ----
 
@@ -146,6 +153,8 @@ class Dashboard:
         try:
             if not self.signed_in(handler):
                 return self.answer(handler, 401, {"error": "Please sign in."})
+            if handler.headers.get("X-Here") == "1":  # you touched the screen a moment ago. An open window alone does not count.
+                self.hub.machine.here = time.time()
             parts = [unquote(p) for p in path.strip("/").split("/")][1:]
             action = getattr(self, ("do_" if given is not None else "see_") + (parts[0].replace("-", "_") if parts else ""), None)
             if not path.startswith("/api/") or not action or len(parts) > 2:
@@ -182,10 +191,10 @@ class Dashboard:
                         "look": {**brands.LOOK, **file.get("look", {})}, "waiting": waiting,
                         "new_findings": sum(picked(r, "Status") == "new" for r in mine["evidence"])})
         ports = STATE_DIR / "ports.json"
-        return {"workspaces": out, "sales": json.loads(ports.read_text()) if ports.exists() else {}, "tools": {
-            "posts": f"http://localhost:{self.hub.settings.get('POSTIZ_PORT', '4007')}",
+        return {"server": bool(self.address()), "workspaces": out, "sales": json.loads(ports.read_text()) if ports.exists() else {}, "tools": {
+            "posts": self.hub.settings.get("POSTIZ_ADDRESS") or f"http://localhost:{self.hub.settings.get('POSTIZ_PORT', '4007')}",
             "steps": f"http://localhost:{self.hub.settings.get('N8N_PORT', '5678')}" if self.hub.power.mode("n8n") != "off" else "",
-            "crm": f"http://localhost:{self.hub.settings.get('TWENTY_PORT', '3020')}" if self.hub.power.mode("crm") != "off" else ""}}
+            "crm": (self.hub.settings.get("TWENTY_ADDRESS") or f"http://localhost:{self.hub.settings.get('TWENTY_PORT', '3020')}") if self.hub.power.mode("crm") != "off" else ""}}
 
     def see_workspace(self, slug):
         self.file(slug)
@@ -249,11 +258,40 @@ class Dashboard:
         if any(b.get("ai", {}).get("writer", "model") == "model" for b in brands.load()):
             add("AI model", ai.ready(s), "Add a key under Connections, or let your AI app write in every workspace.")
         add("Postiz key", s.get("POSTIZ_API_KEY"), "Add it under Connections, so drafts can be made.")
+        if not posts.public_storage(s):
+            used = sorted({c["platform"].split("-")[0].title() for b in brands.load() if b.get("active", True) for c in b.get("channels", []) if c.get("platform") in posts.FETCH and c.get("postiz_channel_id")})
+            if used:
+                add("Pictures on the internet", False, f"{', '.join(used)} can only post pictures and videos from a public address. See Instagram pictures in docs/setup.md.")
         now = self.hub.power.parts()
         for part in now["parts"]:
             if part["state"] in ("error", "away"):
                 add(part["name"], False, f"It did not start. {part['error']}" if part["error"] else "It does not run, or is still starting.")
         return out
+
+    def see_day(self):
+        return {**self.hub.day.about(), "machine": self.hub.machine.about()}
+
+    def do_day(self, given):
+        """Starts today's round, or saves the time at which it starts by itself."""
+        if "at" in given:
+            self.hub.day.choose(str(given["at"] or ""))
+            return {"message": "Saved."}
+        return {"message": self.hub.day.start()}
+
+    def do_machine(self, given):
+        """Keeps the server on for longer, or lets it go now."""
+        server = self.hub.machine
+        if not server.on:
+            raise Problem("This is only for a rented server.")
+        if given.get("do") == "stay":
+            server.stay, server.go = time.time() + 3600, False
+            return {"message": "It stays on for one more hour."}
+        if given.get("do") == "off":
+            if server.post_is_close():
+                raise Problem("A post goes out soon, so it stays on until then.")
+            server.stay, server.go = 0, True
+            return {"message": "It saves a copy of your data and switches off in about a minute."}
+        raise Problem("Choose what to do.")
 
     def see_activity(self):
         """What happened in all workspaces, newest first."""
@@ -294,7 +332,7 @@ class Dashboard:
         """You open a tool. It stays awake while you use it."""
         if part not in power.PARTS:
             raise Problem("There is no such part.")
-        return {"ready": self.hub.power.wake(part, 900 if given.get("app") else 7200, you=not given.get("again")), "name": power.PARTS[part]["name"], "starts": self.hub.power.start_time(part), "keeper": self.hub.power.keeper() is not None}
+        return {"ready": self.hub.power.wake(part, 900 if given.get("app") else 2700 if self.hub.machine.on else 7200, you=not given.get("again")), "name": power.PARTS[part]["name"], "starts": self.hub.power.start_time(part), "keeper": self.hub.power.keeper() is not None}
 
     def do_crm_key(self, slug, given):
         self.file(slug)

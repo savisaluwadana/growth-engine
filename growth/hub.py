@@ -16,7 +16,7 @@ import traceback
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import brands, context, crm, dashboard, media, posts, power, research, results, sales, scenes as drawing, store
+from . import brands, context, crm, dashboard, day, machine, media, posts, power, research, results, sales, scenes as drawing, store
 from .config import STATE_DIR, Problem, Settings, save_private
 from .http import HttpError
 
@@ -399,6 +399,8 @@ class Hub:
     def __init__(self):
         self.settings, self.lock, self._tools, self.said = Settings(), threading.RLock(), None, {}
         self.power, self.synced = power.Power(self.settings, note=self.log_power), 0
+        self.machine = machine.Machine(self.settings, self.power, note=self.log_power, copy=lambda: self.rows().back_up(again=True))
+        self.day, self.first = day.Day(self.settings, self.tools, log), True
         self.sessions, self.started, self.bell = {}, time.time(), threading.Event()
         try:
             self.clients = json.loads((STATE_DIR / "clients.json").read_text())
@@ -473,13 +475,25 @@ class Hub:
         agent = (headers.get("User-Agent") or "").lower()
         name = self.sessions.get(headers.get("Mcp-Session-Id")) or next((c for c in self.clients if c.lower() in agent), None)
         if name:
+            self.machine.here = time.time()  # an AI app that works for you counts as you
             self.seen(name)
         return None, name
 
     # ---- What must be awake ----
 
     def rest(self):
-        self.power.decide(self.needs())
+        work = self.needs()
+        self.power.decide(work)
+        self.today()
+        research_runs = any(job["state"] == "running" for job in self.tools().jobs.values())
+        self.machine.decide(work, self.day.doing or ("Searching for new findings" if research_runs else ""))
+
+    def today(self):
+        """Starts the day's round by itself: at the time you chose, or when you started the server."""
+        why = "you" if self.first and self.machine.on and self.machine.started_for() != "post" else ""
+        self.first = False
+        if self.day.due(why):
+            self.day.start()
 
     def needs(self):
         """The parts that have work now: the reason, and when the oldest and the newest job came in."""

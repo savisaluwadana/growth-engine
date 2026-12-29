@@ -27,8 +27,14 @@ function icon(name) {
   return svg;
 }
 
+// A rented server switches off when you are away, so it hears whether you touched the screen in the last 5 minutes.
+let touched = Date.now();
+for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(event, () => { touched = Date.now(); }, { passive: true });
+
 async function api(path, body) {
-  const answer = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const here = Date.now() - touched < 300000 && document.visibilityState === 'visible' ? { 'X-Here': '1' } : {};
+  const answer = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', ...here }, body: JSON.stringify(body) } : { headers: here })
+    .catch(() => { throw new Error(server ? 'The server is off. Open your start link to wake it.' : 'The platform does not answer. Is it running?'); });
   const result = await answer.json().catch(() => ({ error: 'The platform gave no clear answer.' }));
   if (answer.status === 401 && path !== 'sign-in') { signIn(); throw new Error(''); }
   if (!answer.ok) throw new Error(result.error);
@@ -89,7 +95,7 @@ function rail(open) {
     h('button', { type: 'button', class: 'switch', popovertarget: 'menu', 'aria-label': `Workspace: ${space.name}. Change it` }, mark(space), h('b', {}, space.name), icon('switch')), menu,
     h('ul', {}, VIEWS.slice(0, -3).map(([id, label]) => link(id, label, id === 'today' ? space.waiting : id === 'research' ? space.new_findings : 0, !open && id === view, () => go(slug, id), id === 'research'))),
     h('div', {}, h('div', { class: 'group' }, 'All workspaces'), h('ul', {}, VIEWS.slice(-3).map(([id, label]) => link(id, label, 0, !open && id === view, () => go(slug, id))))),
-    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.filter(([id]) => !['crm', 'steps'].includes(id) || tools[id]).map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
+    h('div', {}, h('div', { class: 'group' }, 'Tools'), h('ul', {}, TOOLS.filter(([id]) => (server ? tools[id] : !['crm', 'steps'].includes(id) || tools[id])).map(([id, label]) => link(id, label, 0, open === id, () => openTool(id))))),
     h('div', { class: 'foot', role: 'group', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this computer']].map(([id, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(theme === id), onclick() {
       theme = id;
       try { localStorage.setItem('theme', id); } catch { /* fine */ }
@@ -141,10 +147,11 @@ function go(space, page) {
 
 // ---- Loading ----
 
+let server = false;
 async function load() {
   clearTimeout(timer);
   const all = await api('workspaces');
-  spaces = all.workspaces; tools = all.tools; ports = all.sales;
+  spaces = all.workspaces; tools = all.tools; server = all.server; ports = all.sales;
   const [, wanted, page] = location.hash.split('/');
   const next = spaces.find((s) => s.slug === wanted) || spaces.find((s) => s.active) || spaces[0];
   if (next.slug !== slug) { data = null; numbers = null; }
@@ -452,7 +459,7 @@ function today() {
   }).catch(() => {});
   const cell = (label, n, page, tab) => h('button', { type: 'button', onclick() { if (tab) filter = tab; go(slug, page); } }, h('span', {}, label), h('b', {}, String(n)));
   const at = (status) => data.briefs.filter((b) => b.status === status).length;
-  return [head('Dashboard', total ? `${total} ${total === 1 ? 'thing needs' : 'things need'} you in this workspace.` : 'Nothing needs you in this workspace.', addIdea(true)),
+  return [head('Dashboard', total ? `${total} ${total === 1 ? 'thing needs' : 'things need'} you in this workspace.` : 'Nothing needs you in this workspace.', startToday(), addIdea(true)),
     health,
     h('div', { class: 'strip' }, cell('Ideas to approve', waiting.length, 'ideas', 'waiting'), cell('Being made', at('approved'), 'ideas', 'making'), cell('People to answer', people.length, 'leads'), cell('New findings', fresh, 'research')),
     performance(), pipeline(),
@@ -788,21 +795,42 @@ let kinds = 'all';
 const KINDS = { all: 'Everything', decision: 'Your choices', content: 'Made', power: 'Sleep and wake' };
 const inKind = (e) => kinds === 'all' || e.kind === kinds || (kinds === 'content' && ['idea', 'draft', 'research'].includes(e.kind));
 
+const clockTime = (seconds) => new Date(seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const long = (seconds) => { const m = Math.round(seconds / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+
+const startToday = () => button('Start today', async () => { toast((await api('day', { go: true })).message); if (view === 'activity') await activity(); });
+
+/** The round of today, and on a rented server also how long it stays on. */
+function todaySection(day) {
+  const m = day.machine, times = [['', 'Only when I press Start'], ...Array.from({ length: 34 }, (_, n) => `${String(5 + Math.floor(n / 2)).padStart(2, '0')}:${n % 2 ? '30' : '00'}`).map((t) => [t, `Every day at ${t}`])];
+  const pick = h('select', { 'aria-label': 'When today starts by itself', async onchange(event) { try { toast((await api('day', { at: event.target.value })).message); } catch (error) { toast(error.message); } } },
+    times.map(([id, label]) => h('option', { value: id, selected: id === day.at }, label)));
+  const wake = m?.wake_at ? ` It wakes up again ${new Date(m.wake_at * 1000).toLocaleDateString('en-GB', { weekday: 'long' })} at ${clockTime(m.wake_at)}${m.wake_for === 'post' ? ' for a post' : ''}.` : '';
+  const act = (what) => async () => { toast((await api('machine', { do: what })).message); await activity(); };
+  return h('section', {}, h('h2', {}, 'Today'), h('div', { class: 'rows' },
+    h('div', { class: 'row' }, h('div', {}, h('h3', {}, day.running || (day.done ? 'Today is done' : 'Not started yet')),
+      h('p', {}, day.done && !day.running ? day.said.join(' ') : 'It looks for new findings and suggests ideas for every workspace. Nothing is made before you approve it.')),
+    h('div', { class: 'does' }, day.done || day.running ? null : startToday(), pick)),
+    m ? h('div', { class: 'row' }, h('div', {}, h('h3', {}, m.off ? 'This server is switching off' : 'This server is on'),
+      h('p', {}, `${m.off || !m.why ? '' : `${m.why}. `}${m.until && !m.off ? `If you do nothing, it can switch off from ${clockTime(m.until)}. ` : ''}It was on for ${long(m.used)} of ${long(m.limit)} today.${wake}`)),
+    h('div', { class: 'does' }, button('Stay on 1 hour', act('stay')), button('Switch off', act('off'), 'plain'))) : null));
+}
+
 async function activity() {
-  const [events, now] = await Promise.all([api('activity'), api('parts')]);
+  const [events, now, round] = await Promise.all([api('activity'), api('parts'), api('day')]);
   if (view !== 'activity') return;
   const awake = now.parts.filter((p) => ['awake', 'starting'].includes(p.state)), day = (when) => new Date(when).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const shown = events.filter(inKind).slice(0, 150), days = [...new Set(shown.map((e) => day(e.when)))];
-  $('page').replaceChildren(head('Activity', 'What happened in all your workspaces, and why something runs or sleeps.'),
+  $('page').replaceChildren(head('Activity', 'What happened in all your workspaces, and why something runs or sleeps.'), todaySection(round),
     h('section', {}, h('h2', {}, 'Now'), h('div', { class: 'rows' },
       now.parts.filter((p) => p.mode !== 'off').map((p) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, p.name), p.why || p.error ? h('p', {}, p.error || p.why) : null), h('span', { class: `state ${STATE[p.state][1]}` }, STATE[p.state][0])))),
-      h('p', { class: 'soft gap' }, now.free === null || now.free === undefined ? 'The helper on your computer is not running, so nothing can sleep. Start the platform with the Mac app.'
+      h('p', { class: 'soft gap' }, now.free === null || now.free === undefined ? server ? 'The helper on the server is not running, so nothing can sleep.' : 'The helper on your computer is not running, so nothing can sleep. Start the platform with the Mac app.'
         : `${now.free}% of your memory is free. ${now.tight ? 'That is low, so only one heavy part runs at a time and it sleeps sooner.' : awake.length ? 'That is enough to work normally.' : 'Everything heavy is asleep.'}`)),
     h('div', { class: 'tabs' }, Object.entries(KINDS).map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(kinds === id), onclick() { kinds = id; activity(); } }, label))),
     ...(days.length ? days.map((d) => h('section', {}, h('h2', {}, d), h('div', { class: 'rows log' }, shown.filter((e) => day(e.when) === d).map((e) => h('div', { class: 'row' },
       h('time', {}, new Date(e.when).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })), h('p', {}, e.kind === 'power' ? e.text : [h('b', {}, e.who), ` ${e.text}`], e.brand ? h('span', { class: 'soft' }, e.brand) : null))))))
       : [nothing('Nothing happened yet. Approve an idea and watch it here.')]));
-  timer = setTimeout(() => view === 'activity' && !document.querySelector('dialog[open]') && activity().catch(() => {}), 10000);
+  timer = setTimeout(() => view === 'activity' && !document.querySelector('dialog[open], select:focus') && activity().catch(() => {}), 10000);
 }
 
 // ---- Data: every table as it is, and a CSV file of it ----

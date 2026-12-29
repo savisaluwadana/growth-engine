@@ -19,7 +19,7 @@ from .http import HttpError, request, send
 
 PARTS = {
     "makers": {"name": "Pictures and videos", "does": "HyperFrames and the voice", "services": ["video"]},
-    "posting": {"name": "Postiz", "does": "Drafts, calendar and publishing", "services": ["postiz", "postiz-db", "postiz-redis", "temporal"]},
+    "posting": {"name": "Postiz", "does": "Drafts, calendar and publishing", "services": ["postiz", "postiz-door", "postiz-db", "postiz-redis", "temporal"]},
     "clips": {"name": "OpenShorts", "does": "Cuts long videos into clips. A big download, and heavy.", "services": ["openshorts"], "profile": "clips"},
     "crm": {"name": "Twenty", "does": "Customer database: people, companies and deals. Needs about 2 GB while awake.", "services": ["twenty", "twenty-worker", "twenty-db", "twenty-redis"], "profile": "crm"},
     "n8n": {"name": "n8n", "does": "Only for extra workflows of your own. The platform does not need it.", "services": ["n8n"], "profile": "n8n"},
@@ -49,6 +49,7 @@ class Power:
         self.settings, self.clock, self.note = settings, clock, note
         self.holds, self.held_for, self.why, self.awake, self.waking = {}, {}, {}, [], {}
         self.leaves = {}  # when a part may go
+        self.machine = {}  # only on a rented server, see machine.py
         self.queue = read("queue.json")   # {"read": when we last looked, "next": when the next post goes out, "waiting": a post is late}
         self.habits = read("habits.json")  # {"opened": {part: [times]}, "starts": {part: [seconds]}}
 
@@ -155,6 +156,8 @@ class Power:
             soon = self.queue["next"]
         if not self.queue.get("read"):
             return "Looking for scheduled posts"
+        if soon and soon + LATE <= now:  # this computer was off when a post had to go out, so what we know is old
+            return "Looking for scheduled posts"
         if self.queue.get("waiting") or soon and soon <= now < soon + LATE:
             return "A post is going out"
         if soon and soon - now < self.early():
@@ -235,7 +238,7 @@ class Power:
     def write(self):
         """The keeper only believes a fresh file, so a broken hub never puts anything to sleep."""
         awake = [p for p in PARTS if self.mode(p) != "off" and (p in self.awake or self.holds.get(p, 0) > self.clock())]
-        save_private("wanted.json", {"at": self.clock(), "awake": awake})
+        save_private("wanted.json", {"at": self.clock(), "awake": awake, **({"machine": self.machine} if self.machine else {})})
 
     def parts(self):
         """For your screens."""

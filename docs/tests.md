@@ -13,6 +13,7 @@ Real here: the hub, HyperFrames 0.10.81, the Kokoro voice, Sellbird 0.5.0, and T
 | `tests/e2e/writers.py` | A model, or an AI app without any AI key, designs slides and videos. Unsafe pages, cut off words and invented numbers are refused. `catch_up` stays inside one brand. |
 | `tests/e2e/generate.py` | Paid pictures and videos: limits, no double charge, and keys that go nowhere else |
 | `tests/e2e/customers.py` | Twenty: no doubles, no mixing of ventures, and your own changes stay. It follows the source code of version 2.76.0. |
+| `tests/e2e/server.py` | Start today, the private address, switching the server off, and the setup script with a stand-in for Azure |
 | `tests/e2e/dashboard.py` | Your screens: signing in, approving, files, keys, activity, data and numbers |
 
 **Temporal without Elasticsearch.** The real server ran with only Postgres, with the same searches that Postiz uses. A planned post became due while the server was stopped. After the server came back, it went out once.
@@ -21,6 +22,7 @@ Sound was measured, not listened to, so play one video yourself.
 
 ## Not checked yet
 
+- **The real Azure.** Microsoft's own tool checked the format of `main.bicep`, and a stand-in tested the script. The timer, the start link, the server and Tailscale need their first real run.
 - Starting `compose.yaml` and building its images. The format is valid, but image downloads are blocked in the test workspace.
 - The real Postiz, a real AI model, a live last30days search and the real OpenShorts
 - The Mac app on a real Mac, Link Nod with Docker, and the free memory reading on a Mac
@@ -50,6 +52,7 @@ python3 -m unittest discover tests/unit
 python3 tests/e2e/run.py
 python3 tests/e2e/dashboard.py
 python3 tests/e2e/customers.py
+python3 tests/e2e/server.py
 ```
 
 The others need the video maker. Read the note at the top of each file first.

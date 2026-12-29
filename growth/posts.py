@@ -214,4 +214,21 @@ def files(settings, rows, brief, headers):
             raise Problem("Postiz did not accept the file.")
         item.update(id=saved["id"], path=saved["path"])
         rows.change("briefs", brief["id"], {"Media": json.dumps(media, indent=1)})
-    return [{"id": m["id"], "path": m["path"]} for m in media]
+    return [for_post(settings, m) for m in media]
+
+
+def for_post(settings, item):
+    """With its own storage, Postiz gives every file a web address on this computer, and later refuses to open it, because it blocks private addresses.
+    A path without an address and without an ID is read straight from its disk. With public storage nothing changes."""
+    inside = re.fullmatch(r"https?://[^/]+/uploads(/[\w/.-]+)", item["path"])
+    if inside and not public_storage(settings):
+        return {"id": "", "path": inside[1]}
+    return {"id": item["id"], "path": item["path"]}
+
+
+def public_storage(settings):
+    return settings.get("POSTIZ_STORAGE_PROVIDER", "local") != "local"
+
+
+# These networks fetch the picture or video themselves, so it must be on the internet.
+FETCH = ("instagram", "instagram-standalone", "facebook", "threads", "tiktok", "pinterest")

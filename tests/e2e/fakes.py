@@ -74,7 +74,7 @@ class PostizHandler(Handler):
             name = re.search(rb'name="file"; filename="([^"]+)"', raw).group(1).decode()
             data = raw.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n--", 1)[0]
             fake.files[name] = data
-            return self.answer(201, {"id": f"media-{len(fake.files)}", "name": name, "path": f"http://localhost:4007/uploads/{name}"})
+            return self.answer(201, {"id": f"media-{len(fake.files)}", "name": name, "path": f"http://localhost:4007/uploads/2026/12/29/{name}"})
         body = json.loads(raw)
         fake.requests.append(body)
         if fake.refuse:
@@ -91,7 +91,7 @@ class PostizHandler(Handler):
             if needed:
                 return self.answer(400, {"msg": f"{needed} is required"})
             assert re.sub("<[^>]*>", "", post["value"][0]["content"]).strip()
-            assert all(set(m) == {"id", "path"} and m["path"].endswith((".png", ".mp4")) for m in post["value"][0]["image"])
+            assert all(m["id"] == "" and re.fullmatch(r"/2026/12/29/[\w.-]+\.(png|mp4)", m["path"]) for m in post["value"][0]["image"]), post["value"][0]["image"]
             row = {"id": uuid.uuid4().hex, "content": post["value"][0]["content"], "image": post["value"][0]["image"], "publishDate": body["date"],
                    "state": "DRAFT" if body["type"] == "draft" else "QUEUE",
                    "integration": {"id": channel["id"], "providerIdentifier": channel["identifier"]}}

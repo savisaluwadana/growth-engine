@@ -14,7 +14,7 @@ work = Path(tempfile.mkdtemp())
 os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"), GE_DATA=str(work / "data"))
 (work / "env").write_text("DASHBOARD_KEY=secret-dashboard\nPOSTIZ_API_KEY=secret-postiz\nLLM_API_KEY=secret-llm\nLLM_MODEL=a/model\nLLM_BASE_URL=https://ai.test/v1/\n")
 
-from growth import analytics, brands, config, context, crm, keeper, power, research, store  # noqa: E402
+from growth import analytics, brands, cloud, config, context, crm, day, keeper, machine, power, research, store  # noqa: E402
 from growth.config import Problem, Settings  # noqa: E402
 
 GOOD = {"slug": "a", "name": "A", "audience": "x", "offer": "x", "tone": "x", "postiz_group": "A"}
@@ -261,6 +261,199 @@ class Brain(unittest.TestCase):
         self.power.choose("posting", "on")
         self.go(60)
         self.assertLess(len(asked), 40)  # Postiz allows 90 in an hour, and making drafts needs some too
+
+
+class Server(Brain):
+    """A rented server: it switches itself off, and says when it must be on again. Azure is a stand-in."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("machine.json", "day.json"):
+            (config.STATE_DIR / name).unlink(missing_ok=True)
+        self.azure, self.fail, self.copies = [], "", 0
+        self.keeper = keeper.Keeper(self.docker, lambda: self.now, lambda *_, **__: None, lambda: self.free, cloud=self)
+        self.boot()
+
+    def boot(self):
+        settings = Settings()
+        settings.values.update(ON_DEMAND="true", HOURS_A_DAY="4")
+        self.on = True
+        self.server = machine.Machine(settings, self.power, lambda: self.now, self.log.append, self.count)
+        self.keeper.leaving = False
+
+    def count(self):
+        self.copies += 1
+
+    # What the helper asks of Azure.
+    def tell(self, at):
+        if not self.azure or self.azure[-1] != ("tell", at):
+            self.azure.append(("tell", at))
+
+    def save_copy(self):
+        self.azure.append(("copy",))
+        if self.fail:
+            raise Problem(self.fail)
+
+    def switch_off(self):
+        self.azure.append(("off",))
+        self.on = False
+
+    def live(self, minutes, work=None, busy=""):
+        """Until the time is over or the server is off. Returns the minutes that it was on."""
+        for n in range(int(minutes * 6)):
+            self.now += 10
+            jobs = {p: {"why": "Making something", "first": self.now - 600, "last": self.now - 600} for p in work or ()}
+            self.power.decide(jobs)
+            self.server.decide(jobs, busy)
+            self.keeper.round()
+            if not self.on:
+                return round((n + 1) / 6, 1)
+        return None
+
+    def test_it_switches_off_when_nothing_is_left_to_do(self):
+        self.queue_is_read()
+        self.assertIsNone(self.live(15, ["makers"]))
+        self.assertLess(self.live(5), 3)
+        self.assertEqual([a[0] for a in self.azure if a[0] != "tell"], ["copy", "off"])
+        self.assertEqual(self.copies, 1)
+        self.assertTrue(any("The server switches off. Nothing left to do" in line for line in self.log))
+
+    def test_it_stays_while_you_are_here_and_when_you_ask(self):
+        self.queue_is_read()
+        for _ in range(6):
+            self.server.here = self.now
+            self.assertIsNone(self.live(15))
+        self.server.stay = self.now + 3600
+        self.assertIsNone(self.live(55))
+        self.assertLess(self.live(10), 7)
+        self.boot()
+        self.server.go = True
+        self.assertLess(self.live(5), 1)
+
+    def test_it_is_on_again_before_a_post_and_only_then_off(self):
+        self.power.choose("posting", "auto")
+        self.power.holds.clear()
+        post = self.now + 5 * 3600
+        self.posts = [(post, "QUEUE")]
+        self.live(3, ["posting"])
+        self.assertIsNotNone(self.live(30))
+        wake = [a[1] for a in self.azure if a[0] == "tell"][-1]
+        self.assertEqual(wake, post - 1200)
+        self.now, self.up = wake + 300, {"hub"}  # the timer looks every 5 minutes
+        self.start()
+        self.boot()
+        self.assertEqual(self.server.started_for(), "post")
+        self.assertIsNone(self.live(20))
+        self.assertIn("posting", self.running())
+        self.posts = [(post, "PUBLISHED")]
+        self.assertIsNotNone(self.live(45))
+
+    def test_posts_close_together_need_one_start(self):
+        self.queue_is_read()
+        first = self.now + 900
+        self.posts = [(first, "QUEUE"), (first + 2400, "QUEUE")]
+        self.power.queue["next"] = first
+        self.live(16)
+        self.posts = [(first, "PUBLISHED"), (first + 2400, "QUEUE")]
+        self.assertIsNone(self.live(20))
+
+    def test_the_daily_limit_holds_except_for_a_post(self):
+        self.queue_is_read()
+        self.assertAlmostEqual(self.live(600, ["makers"]) / 60, 4, delta=0.1)
+        self.assertTrue(any("limit for today" in line for line in self.log))
+        self.boot()
+        self.power.queue = {"read": self.now, "next": self.now + 1500, "waiting": False}
+        self.posts = [(self.now + 1500, "QUEUE")]
+        self.assertIsNone(self.live(20))
+
+    def test_a_failed_copy_does_not_keep_it_on_but_an_unsaved_time_does(self):
+        self.queue_is_read()
+        self.fail = "no"
+        self.assertIsNotNone(self.live(30))
+        self.boot()
+        self.server.go = True
+        self.tell = lambda at: (_ for _ in ()).throw(Problem("Azure said 503"))
+        with self.assertRaises(Problem):  # the helper tries this again in the next round
+            self.live(3)
+        self.assertTrue(self.on)
+
+    def test_a_dead_hub_does_not_cost_money_for_ever(self):
+        self.queue_is_read()
+        self.live(1, ["makers"])
+        for _ in range(6 * 50):
+            self.now += 10
+            self.keeper.round()
+        self.assertFalse(self.on)
+
+    def test_after_a_missed_post_the_schedule_is_read_again(self):
+        self.power.queue = {"read": self.now - 86400, "next": self.now - 40000, "waiting": False}
+        self.posts = [(self.now + 86400, "QUEUE")]
+        self.go(3)
+        self.assertEqual(self.power.queue["next"], self.now // 1 and self.posts[0][0])
+
+    def test_the_day_starts_at_the_time_you_chose(self):
+        config.save_private("day.json", {"at": "09:00"})
+        self.queue_is_read()
+        at, why = self.server.plan()
+        self.assertEqual((datetime.fromtimestamp(at).strftime("%H:%M"), why), ("08:50", "day"))
+        round_ = day.Day(Settings(), None, clock=lambda: self.now)
+        with self.assertRaises(Problem):
+            round_.choose("25:00")
+
+    def test_your_own_computer_is_never_switched_off(self):
+        mine = machine.Machine(Settings(), self.power, lambda: self.now)
+        self.assertFalse(mine.decide({}))
+        self.assertNotIn("machine", power.read("wanted.json"))
+
+
+class Azure(unittest.TestCase):
+    def test_what_is_sent_to_azure(self):
+        import tarfile
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        seen = []
+
+        class Fake(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def any(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                seen.append((self.command, self.path, dict(self.headers), body))
+                if self.path.startswith("/metadata") and self.headers.get("Metadata") != "true":
+                    return self.send_error(400)
+                answer = {"access_token": "pass-" + self.path.split("resource=")[-1], "resourceId": "/subscriptions/s/resourceGroups/g/providers/Microsoft.Compute/virtualMachines/growth-engine"}
+                data = json.dumps(answer).encode() if self.path.startswith("/metadata") else b""
+                self.send_response(202 if "deallocate" in self.path else 201 if self.command == "PUT" else 200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            do_GET = do_POST = do_PUT = do_PATCH = any
+
+        server = HTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        old = cloud.INSIDE, cloud.OUTSIDE
+        cloud.INSIDE = cloud.OUTSIDE = f"http://127.0.0.1:{server.server_port}"
+        os.environ["GE_AZURE_STORAGE"] = cloud.INSIDE
+        self.addCleanup(lambda: (setattr(cloud, "INSIDE", old[0]), setattr(cloud, "OUTSIDE", old[1]), os.environ.pop("GE_AZURE_STORAGE")))
+        settings = Settings()
+        settings.values["AZURE_STORAGE"] = "growthx"
+        azure = cloud.Cloud(settings)
+        azure.tell(1_800_000_000)
+        azure.tell(1_800_000_000)
+        azure.save_copy()
+        azure.switch_off()
+        calls = [c for c in seen if not c[1].startswith("/metadata")]
+        self.assertEqual([c[0] for c in calls], ["PATCH", "PUT", "POST"])  # the same time is written once
+        self.assertEqual(json.loads(calls[0][3])["properties"]["tags"], {"wakeAt": "2027-01-15T08:00:00Z"})
+        self.assertEqual({k.lower(): v for k, v in calls[1][2].items()}["x-ms-blob-type"], "BlockBlob")
+        import io
+        names = tarfile.open(fileobj=io.BytesIO(calls[1][3])).getnames()
+        self.assertTrue(any(n.endswith("env") for n in names) and any(n.startswith("brands/") for n in names), names)
+        self.assertIn("/virtualMachines/growth-engine/deallocate", calls[2][1])
+        self.assertIn("pass-https://management.azure.com/", calls[2][2]["Authorization"])
 
 
 class Customers(unittest.TestCase):
