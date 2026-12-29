@@ -10,4 +10,4 @@ Skills are written instructions that make an agent better at one job. They can a
 
 A low risk score is not a promise. Read a skill before you accept it.
 
-When we checked the UI/UX repo `nextlevelbuilder/ui-ux-pro-max-skill` on 29 December 2026, `banner-design` and `slides` were rated safe, but `brand`, `design` and `design-system` were rated "do not install". The main `ui-ux-pro-max` skill is very large, and its check takes many minutes.
+When we checked the UI/UX repo `nextlevelbuilder/ui-ux-pro-max-skill` on 29 December 2026, `banner-design` and `slides` were rated safe, but `brand`, `design`, `design-system` and the main `ui-ux-pro-max` were rated "do not install". The checker can be wrong, so read its notes before you decide. The main skill is very large, and its check takes about six minutes.
