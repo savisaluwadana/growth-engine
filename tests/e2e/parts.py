@@ -57,8 +57,8 @@ def expect(name, condition, detail=""):
 
 
 postiz, llm, clips = fakes.postiz(CHANNELS), fakes.llm(), fakes.clips(b"\0\0\0\x18ftypmp42" + b"0" * 500)
-os.environ.update(GE_POSTIZ_URL=postiz.url, GE_CLIPS_URL=clips.url)
-(work / "env").write_text(f"BASEROW_EMAIL=parts-{os.getpid()}@example.com\nBASEROW_PASSWORD=parts-password-123\nHUB_TOKEN=test-hub-token\n"
+os.environ.update(GE_POSTIZ_URL=postiz.url, GE_CLIPS_URL=clips.url, GE_HUB_URL=f"http://127.0.0.1:{HUB}")
+(work / "env").write_text(f"BASEROW_EMAIL=parts-{os.getpid()}@example.com\nBASEROW_PASSWORD=parts-password-123\nHUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\n"
                           f"HUB_PORT={HUB}\nPOSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n")
 settings = Settings()
 state = baserow.Admin(settings).set_up()
@@ -66,6 +66,8 @@ save_state(state)
 rows, files = baserow.Rows(settings, state), {b["slug"]: b for b in BRANDS}
 brands.sync(rows, BRANDS)
 brand = {r["Slug"]: r["id"] for r in rows.list("brands")}
+server = ThreadingHTTPServer(("127.0.0.1", HUB), hub.handler(hub.Hub()))
+threading.Thread(target=server.serve_forever, daemon=True).start()
 workflow.install(settings, state)
 
 
@@ -183,8 +185,6 @@ make()
 expect("it finishes later, and the AI is paid once", get(later)["Media status"]["value"] == "ready" and len(llm.calls) == calls + 1, len(llm.calls) - calls)
 
 print("The hub: tools for Nod")
-server = ThreadingHTTPServer(("127.0.0.1", HUB), hub.handler(hub.Hub()))
-threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def post(path, body, **headers):

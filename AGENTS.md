@@ -12,6 +12,7 @@ Read README.md, docs/how-it-works.md and docs/roadmap.md first.
 - Every hub tool works on one named brand. Each Sellbird copy keeps its own key. Sellbird always needs approval for emails.
 - Never put text from an AI into a template without escaping it. An AI may design video scenes only through `growth/scenes.py`, which allows drawing and motion and refuses scripts, links and files. Never render its HTML in any other way.
 - Paid pictures and videos stay off until a workspace has a monthly limit. Never repeat a paid request by itself. Keys for them stay in `.ge/connections.json`.
+- Keys typed in the app stay in `.ge/keys.json`. Never put an AI or Postiz key in n8n, a page or an answer: n8n asks `growth/for_n8n.py`, which has its own key and only makes drafts.
 - Only use voices, music and effects whose licence allows business use. MusicGen does not.
 - Never install a skill that was not checked and accepted.
 - Do not copy code from the other projects into this repo.

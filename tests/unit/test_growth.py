@@ -4,15 +4,16 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 work = Path(tempfile.mkdtemp())
 os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
-(work / "env").write_text("POSTIZ_API_KEY=secret-postiz\nLLM_API_KEY=secret-llm\nLLM_MODEL=a/model\nLLM_BASE_URL=https://ai.test/v1/\n")
+(work / "env").write_text("DASHBOARD_KEY=secret-dashboard\nPOSTIZ_API_KEY=secret-postiz\nLLM_API_KEY=secret-llm\nLLM_MODEL=a/model\nLLM_BASE_URL=https://ai.test/v1/\n")
 
-from growth import baserow, brands, research, workflow  # noqa: E402
+from growth import analytics, baserow, brands, config, research, workflow  # noqa: E402
 from growth.config import Problem, Settings  # noqa: E402
 
 GOOD = {"slug": "a", "name": "A", "audience": "x", "offer": "x", "tone": "x", "postiz_group": "A"}
@@ -61,6 +62,7 @@ class Workflow(unittest.TestCase):
     def test_it_is_off_and_holds_no_secrets(self):
         self.assertFalse(self.flow["active"])
         self.assertNotIn("secret-", json.dumps(self.flow))
+        self.assertNotRegex(json.dumps(self.flow), r"__[A-Z_]+__")  # a placeholder that nobody filled in
 
     def test_every_link_points_to_a_node(self):
         names = [n["name"] for n in self.flow["nodes"]]
@@ -73,6 +75,32 @@ class Workflow(unittest.TestCase):
         create = next(n for n in self.flow["nodes"] if n["name"] == "Create Postiz draft")
         self.assertNotIn("retryOnFail", create)
         self.assertIn("type: 'draft'", (ROOT / "workflows/src/caption_ready.js").read_text())
+
+
+class Keys(unittest.TestCase):
+    def test_a_key_from_the_app_wins_and_can_be_removed(self):
+        settings = Settings()
+        settings.save_keys({"POSTIZ_API_KEY": "from-the-app"})
+        self.assertEqual(Settings().get("POSTIZ_API_KEY"), "from-the-app")
+        self.assertEqual((config.STATE_DIR / "keys.json").stat().st_mode & 0o077, 0)
+        settings.save_keys({"POSTIZ_API_KEY": ""})
+        self.assertEqual(Settings().get("POSTIZ_API_KEY"), "secret-postiz")
+        with self.assertRaises(Problem):
+            settings.save_keys({"HUB_TOKEN": "x"})
+
+    def test_n8n_holds_no_ai_or_posting_key(self):
+        saved = json.dumps(workflow.credentials(Settings(), STATE))
+        for secret in ("secret-llm", "secret-postiz", "secret-dashboard"):
+            self.assertNotIn(secret, saved)
+
+
+class Numbers(unittest.TestCase):
+    def test_totals_become_what_was_new_each_day(self):
+        today = date(2026, 12, 29)
+        row = lambda day, views, post=1: {"id": day, "Content": [{"id": post}], "Measured on": f"2026-12-{day}", "Views": str(views), "Clicks": None, "Replies": 0, "Likes": 0}  # noqa: E731
+        new, first = analytics.gains([row(29, 150), row(27, 100), row(28, 90), row(29, 7, 2)], today)
+        self.assertEqual(sorted((g[0], g[1], g[2]) for g in new), [(0, 1, 50), (0, 2, 7), (2, 1, 100)])
+        self.assertEqual(first, {1: 2, 2: 0})
 
 
 class Research(unittest.TestCase):

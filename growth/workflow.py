@@ -1,28 +1,28 @@
 """Builds the n8n workflow from workflows/src and installs it."""
+import hashlib
 import json
 import os
 import subprocess
 
-from . import ai
-from .config import ROOT, Problem
+from . import for_n8n
+from .config import ROOT, STATE_DIR, Problem
 
 WORKFLOW_ID = "growthBriefToDraft"
 NAME = "Brief to Postiz drafts"
-CREDENTIALS = {"baserow": ("growthBaserow", "Growth: Baserow"), "postiz": ("growthPostiz", "Growth: Postiz"),
-               "llm": ("growthLlm", "Growth: AI model")}
+CREDENTIALS = {"baserow": ("growthBaserow", "Growth: Baserow"), "hub": ("growthHub", "Growth: Hub")}
 
 
 def credentials(settings, state):
-    values = {"baserow": f"Token {state['token']}",
-              "postiz": settings.need("POSTIZ_API_KEY", "Create one in Postiz: Settings > Developers > Public API."),
-              "llm": f"Bearer {settings.get('LLM_API_KEY') or 'none'}"}
+    # The AI key and the Postiz key stay in the hub, so a new key works at once and n8n never holds one.
+    values = {"baserow": f"Token {state['token']}", "hub": f"Bearer {for_n8n.key(settings)}"}
     return [{"id": CREDENTIALS[k][0], "name": CREDENTIALS[k][1], "type": "httpHeaderAuth",
              "data": {"name": "Authorization", "value": v}} for k, v in values.items()]
 
 
 def build(settings, state):
     rows = f"{settings.baserow_url_for_n8n}/api/database/rows/table"
-    postiz = settings.postiz_url_for_n8n
+    hub = settings.hub_url_for_n8n + for_n8n.PATH.rstrip('/')
+    postiz = f"{hub}/postiz"
     tables, options = state["tables"], state["options"]
     named = "user_field_names=true"
     nodes, links = [], {}
@@ -34,7 +34,6 @@ def build(settings, state):
 
     def code(name, file, position):
         source = (ROOT / "workflows/src" / file).read_text(encoding="utf-8")
-        source = source.replace("__LLM_MODEL__", json.dumps(settings.get("LLM_MODEL") if ai.ready(settings) else ""))
         add(name, "code", 2, {"jsCode": source}, position)
 
     def http(name, credential, method, url, position, body=None, retry=True, timeout=30000, **extra):
@@ -65,12 +64,13 @@ def build(settings, state):
 
     add("Every 2 minutes", "scheduleTrigger", 1.2, {"rule": {"interval": [{"field": "minutes", "minutesInterval": 2}]}}, (0, 0))
     add("Run now", "manualTrigger", 1, {}, (0, 1))
+    http("Say hello", "hub", "GET", f"{hub}/hello", (1, 1), retry=False, timeout=5000, onError="continueRegularOutput", alwaysOutputData=True)
     http("Get approved briefs", "baserow", "GET",
          f"{rows}/{tables['briefs']}/?{named}&size=50&filter__Status__single_select_equal={approved}", (1, 0))
     check("Any approved?", "$json.results.length > 0", (2, 0))
     http("Get brands", "baserow", "GET", f"{rows}/{tables['brands']}/?{named}&size=200", (3, 0))
     http("Get channels", "baserow", "GET", f"{rows}/{tables['channels']}/?{named}&size=200", (4, 0))
-    http("Get Postiz channels", "postiz", "GET", f"{postiz}/integrations", (5, 0), alwaysOutputData=True)
+    http("Get Postiz channels", "hub", "GET", f"{postiz}/integrations", (5, 0), alwaysOutputData=True)
     code("Plan jobs", "plan.js", (6, 0))
     check("Safe to run?", "$json.ok", (7, 0))
     add("One at a time", "splitInBatches", 3, {"batchSize": 1, "options": {}}, (8, 0))
@@ -89,19 +89,19 @@ def build(settings, state):
     code("Row ready", "row_ready.js", (13, 1))
     check("Has a caption?", "$json.caption !== ''", (14, 1))
     code("Build prompt", "build_prompt.js", (15, 2))
-    http("Write caption", "llm", "POST", f"{settings.get('LLM_BASE_URL').rstrip('/')}/chat/completions", (16, 2),
+    http("Write caption", "hub", "POST", f"{hub}/ai", (16, 2),
          body="={{ JSON.stringify($json) }}", timeout=120000)
     code("Check caption", "check_caption.js", (17, 2))
     check("Caption is fine?", "$json.ok", (18, 2))
     http("Save caption", "baserow", "PATCH", f"={rows}/{tables['content']}/{{{{ $json.row_id }}}}/?{named}", (19, 2),
          body="={{ JSON.stringify({ Caption: $json.caption, Status: 'ready' }) }}")
     code("Caption ready", "caption_ready.js", (20, 1))
-    http("Look for this draft", "postiz", "GET",
+    http("Look for this draft", "hub", "GET",
          f"={postiz}/posts?startDate={{{{ encodeURIComponent($json.search_from) }}}}&endDate={{{{ encodeURIComponent($json.search_to) }}}}", (21, 1))
     code("Match draft", "match_draft.js", (22, 1))
     check("Already in Postiz?", "$json.postiz_id !== ''", (23, 1))
     # No automatic retry: if the answer gets lost, a retry would create a second draft.
-    http("Create Postiz draft", "postiz", "POST", f"{postiz}/posts", (24, 2), retry=False, timeout=60000,
+    http("Create Postiz draft", "hub", "POST", f"{postiz}/posts", (24, 2), retry=False, timeout=60000,
          body="={{ JSON.stringify($json.draft) }}", onError="continueErrorOutput")
     code("Draft ID", "draft_id.js", (25, 1))
     http("Save draft ID", "baserow", "PATCH", f"={rows}/{tables['content']}/{{{{ $json.row_id }}}}/?{named}", (26, 1),
@@ -113,7 +113,7 @@ def build(settings, state):
     code("Job result", "job_result.js", (27, 1))
 
     for source, target, *output in [
-        ("Every 2 minutes", "Get approved briefs"), ("Run now", "Get approved briefs"), ("Get approved briefs", "Any approved?"), ("Any approved?", "Get brands"),
+        ("Every 2 minutes", "Say hello"), ("Run now", "Say hello"), ("Say hello", "Get approved briefs"), ("Get approved briefs", "Any approved?"), ("Any approved?", "Get brands"),
         ("Get brands", "Get channels"), ("Get channels", "Get Postiz channels"), ("Get Postiz channels", "Plan jobs"),
         ("Plan jobs", "Safe to run?"), ("Safe to run?", "One at a time"), ("Safe to run?", "Report unsafe brief", 1),
         ("One at a time", "Finished briefs"), ("One at a time", "Find content row", 1),
@@ -148,9 +148,18 @@ def run_in_n8n(script, stdin=""):
     return done.stdout
 
 
-def install(settings, state):
+def install(settings, state, once=False):
+    """With "once" it does nothing when this exact version is already in n8n, because an import switches the workflow off."""
+    parts = [json.dumps(credentials(settings, state)), json.dumps([build(settings, state)])]
+    version = hashlib.sha256("".join(parts).encode()).hexdigest()
+    note = STATE_DIR / "workflow-installed"
+    if once and note.exists() and note.read_text() == version:
+        return False
     # Passwords go in through standard input and the temporary file is removed, even after an error.
     keep = "umask 077; f=$(mktemp); trap 'rm -f \"$f\"' EXIT; cat > \"$f\"; "
-    run_in_n8n(keep + 'n8n import:credentials --input="$f"', json.dumps(credentials(settings, state)))
+    run_in_n8n(keep + 'n8n import:credentials --input="$f"', parts[0])
     # "import" always switches the workflow off, so a change never goes live by accident.
-    run_in_n8n(keep + 'n8n import:workflow --input="$f"', json.dumps([build(settings, state)]))
+    run_in_n8n(keep + 'n8n import:workflow --input="$f"', parts[1])
+    STATE_DIR.mkdir(mode=0o700, exist_ok=True)
+    note.write_text(version)
+    return True

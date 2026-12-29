@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -23,7 +24,7 @@ if not os.environ.get("GE_BASEROW_URL"):
 work, PORT = Path(tempfile.mkdtemp(prefix="growth-dash-")), int(os.environ.get("DASH_PORT", "8093"))
 os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"))
 import fakes  # noqa: E402
-from growth import baserow, brands, dashboard, hub  # noqa: E402
+from growth import baserow, brands, dashboard, for_n8n, hub  # noqa: E402
 from growth.config import Settings, save_state  # noqa: E402
 
 shutil.copytree(ROOT / "brands", work / "brands")
@@ -59,7 +60,8 @@ rows = baserow.Rows(settings, state)
 brands.sync(rows, brands.load())
 ids = {r["Slug"]: r["id"] for r in rows.list("brands")}
 T, P = "travenzo", "into-the-prompt"
-server = ThreadingHTTPServer(("127.0.0.1", PORT), hub.handler(hub.Hub()))
+the_hub = hub.Hub()
+server = ThreadingHTTPServer(("127.0.0.1", PORT), hub.handler(the_hub))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 cookie = ""
 
@@ -127,6 +129,52 @@ count = lambda: next(w for w in call("/api/workspaces")[1]["workspaces"] if w["s
 high = count()
 expect("a finished lead leaves your list", call(f"/api/lead-done/{T}", {"id": person})[0] == 200 and count() == high - 1)
 expect("the health check answers", {x["name"]: x["ready"] for x in call("/api/health")[1]}["Postiz key"] is True)
+
+print("Keys in the app, without the .env file")
+llm = fakes.llm()
+real = lambda: (json.loads((work / "state/keys.json").read_text()) if (work / "state/keys.json").exists() else {})  # noqa: E731
+expect("nothing from Postiz reaches the page", "test-postiz-key" not in json.dumps(call("/api/connections")[1]))
+trial = dashboard.Dashboard(the_hub).try_model
+expect("the old key never goes to another service", trial({"base": "https://openrouter.ai/api/v1", "model": "m"})[1] in ("k", "") and trial({"base": "https://1.1.1.1/v1", "model": "m"})[1] == "" and trial({"base": llm.url})[1] == "local")
+expect("an address on the internet needs https", call("/api/model", {"base": "http://1.1.1.1/v1", "key": "abc", "model": "m"})[0] == 400)
+expect("a service that does not answer is not saved", call("/api/model", {"base": "http://localhost:9/v1", "model": "m"})[0] == 400 and not real())
+status, said = call("/api/model", {"base": llm.url, "key": "new-ai-key", "model": "deepseek/test"})
+expect("a key that works is saved, and used at once", status == 200 and real()["LLM_API_KEY"] == "new-ai-key" and the_hub.settings.get("LLM_MODEL") == "deepseek/test", said)
+expect("a wrong Postiz key is refused", call("/api/postiz-key", {"key": "wrong-key-123"})[0] == 400 and "POSTIZ_API_KEY" not in real())
+expect("a right one says how many channels there are", call("/api/postiz-key", {"key": "test-postiz-key"})[1] == {"channels": 2})
+seen = json.dumps(call("/api/connections")[1])
+expect("the page never gets a key back", "new-ai-key" not in seen and "test-postiz-key" not in seen and '"postiz": true' in seen)
+
+print("Who is connected")
+
+
+def mcp(message, session=None):
+    return call("/mcp", {"jsonrpc": "2.0", "id": 1, **message}, {"Authorization": "Bearer nod-key", "Cookie": "", **({"Mcp-Session-Id": session} if session else {})}, raw=True)
+
+
+apps = lambda: {a["name"]: a for a in call("/api/connections")[1]["apps"]}  # noqa: E731
+expect("nobody is connected before the first visit", apps() == {})
+expect("the connect command has the hub's key, and only you can get it", "nod-key" in call("/api/connect-app", {"app": "claude"})[1]["command"] and call("/api/connect-app", {"app": "claude"}, {"Cookie": ""})[0] == 401)
+session = mcp({"method": "initialize", "params": {"clientInfo": {"name": "claude-code", "version": "2.1"}}})[2]["Mcp-Session-Id"]
+expect("Claude Code shows as connected", session and apps()["claude-code"]["version"] == "2.1" and apps()["claude-code"]["ago"] < 5, apps())
+the_hub.clients["claude-code"]["last"] -= 500
+mcp({"method": "tools/list"}, session)
+expect("each use counts as its last visit", apps()["claude-code"]["ago"] < 5)
+side = lambda path, body=None, key=for_n8n.key(settings): call(f"/for-n8n/{path}", body, {"Authorization": f"Bearer {key}", "Cookie": ""})  # noqa: E731
+expect("n8n has its own key, and the key of the AI apps does not work there", side("hello")[0] == 200 and side("hello", key="nod-key")[0] == 401 and "n8n" in apps())
+expect("n8n can only make drafts", side("postiz/posts", {"type": "now", "posts": []})[0] == 400 and side("postiz/other")[0] == 404 and not postiz.requests)
+
+print("Numbers")
+channel_id = next(r["id"] for r in rows.list("channels") if r["Postiz channel ID"] == "ig1")
+post = rows.add("content", {"Key": "n:1", "Brand": [ids[T]], "Brief": [one], "Channel": [channel_id], "Status": "drafted", "Postiz post ID": "p"})["id"]
+day = lambda n: (date.today() - timedelta(days=n)).isoformat()  # noqa: E731
+for n, views in ((3, 100), (2, 100), (1, 160)):
+    rows.add("results", {"Title": "Night messages", "Brand": [ids[T]], "Content": [post], "Measured on": day(n), "Views": views, "Clicks": n, "Key": f"n{n}"})
+the_hub_numbers = call(f"/api/numbers/{T}")[1]
+expect("the dashboard counts what was new each day", sorted((g[0], g[2]) for g in the_hub_numbers["gains"] if g[2]) == [(1, 60), (3, 100)], the_hub_numbers["gains"])
+expect("each post knows its channel and format", the_hub_numbers["posts"][str(post)]["channel"] == "instagram" and the_hub_numbers["posts"][str(post)]["format"] == "carousel", the_hub_numbers["posts"])
+expect("another workspace sees none of it", call(f"/api/numbers/{P}")[1]["gains"] == [])
+expect("all workspaces are compared", {v["slug"]: v["views"] for v in the_hub_numbers["ventures"]}[T] == 160)
 print(f"\n{passed} passed, {failed} failed")
 
 if "--stay" in sys.argv:
@@ -147,8 +195,34 @@ if "--stay" in sys.argv:
         rows.add("evidence", {"Title": title, "Summary": summary, "Platform": platform, "Seen on": seen, "Engagement": "214 upvotes", "Source": "https://example.com/post", "Status": "new", "Brand": [ids[T]], "Key": title})
     rows.add("leads", {"Name": "Sample Person", "Company": "Example Boutique", "Stage": "talking", "Intent": "question", "Needs you": True, "Brand": [ids[T]], "Key": "s",
                        "Last reply": "This looks useful. Does it also work with our WhatsApp number?", "Updated": "2026-12-28T08:00:00Z"})
-    for n, (title, views, clicks) in enumerate((("Answer the first question at once", 4210, 96), ("Stop typing the same price", 1875, 31))):
-        rows.add("results", {"Title": title, "Views": views, "Clicks": clicks, "Replies": 12 - n * 5, "Likes": 240 - n * 150, "Measured on": "2026-12-28", "Brand": [ids[T]], "Key": f"r{n}"})
+    # Four months of invented numbers, so you can see the dashboard with a normal amount of posts.
+    import random
+    chance = random.Random(4)
+    for r in rows.list("results"):
+        rows.change("results", r["id"], {"Views": 0, "Clicks": 0})
+    linked = rows.add("channels", {"Key": f"{T}:linkedin", "Brand": [ids[T]], "Platform": "linkedin", "Active": False})["id"]
+    fb = rows.add("channels", {"Key": f"{T}:facebook", "Brand": [ids[T]], "Platform": "facebook", "Active": False})["id"]
+    names = ["Answer the first question at once", "Stop typing the same price", "What to say after closing time", "One size chart saves an hour", "The order you never saw", "Three replies to keep ready",
+             "Why late answers cost sales", "A calmer Monday inbox", "Ask for the size first", "Show the price in the post", "Before you hire help", "The message at 11pm"]
+    for n, title in enumerate(names):
+        form = ("video", "carousel", "image", "text")[n % 4]
+        made = rows.add("briefs", {"Title": title, "Angle": "Sample", "Format": form, "Status": "drafted", "Brand": [ids[T]], "Media status": "ready",
+                                   "Media": json.dumps([{"id": "1", "path": f"{media}/{'video.mp4' if form == 'video' else f'slide-1-{n % 5 + 1}.png'}"}]) if form != "text" else ""})["id"]
+        for where in (channel_id, linked, fb)[:1 + n % 3]:
+            item = rows.add("content", {"Key": f"s{n}:{where}", "Brand": [ids[T]], "Brief": [made], "Channel": [where], "Status": "drafted", "Postiz post ID": f"s{n}{where}"})["id"]
+            total, start, strength = [0, 0, 0, 0], 62 - n * 5, chance.uniform(60, 160) * (2.4 if form == "video" else 1) * (1.5 if where == channel_id else .8)
+            for age in range(0, min(start, 26), 1 if start < 34 else 3):
+                new = strength * chance.uniform(.6, 1.4) / (1 + age * .35)
+                total = [total[0] + new, total[1] + new * .03, total[2] + new * .006, total[3] + new * .07]
+                rows.add("results", {"Title": title, "Views": round(total[0]), "Clicks": round(total[1]), "Replies": round(total[2]), "Likes": round(total[3]), "Measured on": day(start - age),
+                                     "Brand": [ids[T]], "Content": [item], "Key": f"r{n}:{where}:{age}"})
+    for n in range(20):
+        rows.add("results", {"Title": "Prompt of the week", "Views": 90 * (n + 1) + n * n, "Clicks": 6 * n, "Measured on": day(20 - n), "Brand": [ids[P]], "Key": f"p{n}"})
+    for n, stage in enumerate(["new"] * 9 + ["contacted"] * 6 + ["talking"] * 2 + ["meeting"] * 2 + ["won"]):
+        rows.add("leads", {"Name": f"Sample {n}", "Company": "Example", "Stage": stage, "Brand": [ids[T]], "Key": f"x{n}"})
+    the_hub.settings.save_keys({"LLM_MODEL": "deepseek/deepseek-v4.1-flash-1017"})
+    the_hub.counted = (0, None)
+    (work / "brands/x.toml").unlink()
     print("Open for looking", flush=True)
     while True:
         time.sleep(60)

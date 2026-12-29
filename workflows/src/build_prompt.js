@@ -18,4 +18,4 @@ const system = [
   '- Reply with the post text only. No title, notes or quotation marks around it.',
 ].join('\n');
 const user = `<brief>\nTopic: ${brief.title}\nWhat to say: ${brief.angle}\nOffer for this post: ${brief.offer || 'use the brand offer'}\n</brief>`;
-return [{ json: { model: __LLM_MODEL__, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] } }];
+return [{ json: { messages: [{ role: 'system', content: system }, { role: 'user', content: user }] } }];

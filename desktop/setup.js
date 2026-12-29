@@ -26,21 +26,9 @@ async function show() {
     s.running ? button('Stop', () => act(window.start.stop, 'Stopping')) : null, button(s.repo ? 'Use another folder' : 'Choose folder', () => act(window.start.folder)),
     !s.docker ? button('Get Docker Desktop', () => window.start.visit('https://www.docker.com/products/docker-desktop/')) : null,
     !s.python ? button('Get Python', () => window.start.visit('https://www.python.org/downloads/')) : null].filter(Boolean));
-  $('keys').hidden = !able;
   $('nod').hidden = !(s.running && s.ready);
-  $('has-llm').textContent = s.keys.LLM_API_KEY ? 'saved' : '';
-  $('has-postiz').textContent = s.keys.POSTIZ_API_KEY ? 'saved' : '';
-  $('model').value ||= s.keys.LLM_MODEL;
-  $('open-postiz').onclick = () => window.start.visit(s.postiz);
 }
 
-document.querySelector('form').onsubmit = (event) => {
-  event.preventDefault();
-  act(async () => {
-    await window.start.keys({ LLM_API_KEY: $('llm').value, LLM_MODEL: $('model').value, POSTIZ_API_KEY: $('postiz').value });
-    $('llm').value = ''; $('postiz').value = '';
-  });
-};
 $('link').onclick = () => act(window.start.linkNod, 'Linking Nod');
 $('show-key').onclick = async () => {
   const { address, key } = await window.start.nodKey();

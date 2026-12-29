@@ -24,7 +24,6 @@ for (const brief of briefs) {
 
   // "app" means Claude Code, Codex or another connected app writes the words. The hub tells the person when it waits for that.
   if (brand.Writer === 'app' && !brief['Words ready']) continue;
-  if (!brief['Words ready'] && !__LLM_MODEL__) { stop('No AI model is set. Add its key, or let your AI app write for this workspace.'); continue; }
 
   let media = [];
   if (format !== 'text') {

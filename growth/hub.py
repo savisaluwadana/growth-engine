@@ -8,14 +8,15 @@
 import hashlib
 import hmac
 import json
+import secrets
 import threading
 import time
 import traceback
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import baserow, brands, dashboard, media, research, results, sales, scenes as drawing
-from .config import STATE_DIR, Problem, Settings, load_state
+from . import baserow, brands, dashboard, for_n8n, media, research, results, sales, scenes as drawing
+from .config import STATE_DIR, Problem, Settings, load_state, save_private
 from .http import HttpError
 
 FORMATS = ["text", "image", "carousel", "video", "clips"]
@@ -362,7 +363,12 @@ def answer(tools, message):
 
 class Hub:
     def __init__(self):
-        self.settings, self.lock, self._tools, self.said = Settings(), threading.Lock(), None, {}
+        self.settings, self.lock, self._tools, self.said = Settings(), threading.RLock(), None, {}
+        self.sessions = {}
+        try:
+            self.clients = json.loads((STATE_DIR / "clients.json").read_text())
+        except (FileNotFoundError, ValueError):
+            self.clients = {}
         self.token = self.settings.need("HUB_TOKEN", 'Add a line HUB_TOKEN= with a long random value to .env.')
 
     def tools(self):
@@ -387,6 +393,38 @@ class Hub:
                     log(f"{name} is waiting: {error}")
                     if not isinstance(error, (Problem, HttpError, OSError)):
                         traceback.print_exc()
+
+    # ---- Who is connected ----
+
+    def seen(self, name, version=""):
+        """Remembers when an app was last here. It is written down at most once a minute."""
+        name, now = " ".join(str(name).split())[:60], time.time()
+        with self.lock:
+            old = self.clients.get(name) or {}
+            self.clients[name] = {"version": str(version)[:40] or old.get("version", ""), "last": now}
+            if now - old.get("saved", 0) > 60:
+                self.clients = dict(sorted(self.clients.items(), key=lambda c: -c[1]["last"])[:20])
+                save_private("clients.json", {k: {"version": c["version"], "last": c["last"]} for k, c in self.clients.items()})
+                self.clients[name]["saved"] = now
+            else:
+                self.clients[name]["saved"] = old["saved"]
+
+    def greet(self, message, headers):
+        """An MCP app says its name once, when it connects. After that we know it by its session, or by its user agent."""
+        if isinstance(message, dict) and message.get("method") == "initialize":
+            info = (message.get("params") or {}).get("clientInfo") or {}
+            name, session = str(info.get("name") or "Unknown app"), secrets.token_hex(12)
+            with self.lock:
+                self.sessions[session] = name
+                for old in list(self.sessions)[:-200]:
+                    del self.sessions[old]
+            self.seen(name, info.get("version") or "")
+            return session
+        agent = (headers.get("User-Agent") or "").lower()
+        name = self.sessions.get(headers.get("Mcp-Session-Id")) or next((c for c in self.clients if c.lower() in agent), None)
+        if name:
+            self.seen(name)
+        return None
 
     def make_media(self):
         media.run(self.settings, self.rows(), {b["slug"]: b for b in brands.load()}, say=log)
@@ -421,11 +459,13 @@ def handler(hub):
         def log_message(self, *_):
             pass
 
-        def reply(self, status, body=None):
+        def reply(self, status, body=None, session=None):
             data = b"" if body is None else json.dumps(body, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
+            if session:
+                self.send_header("Mcp-Session-Id", session)
             self.end_headers()
             self.wfile.write(data)
 
@@ -434,7 +474,16 @@ def handler(hub):
                 return self.reply(200, {"ok": True})
             if self.path == "/mcp":
                 return self.reply(405, {"error": "Nothing here"})
+            if self.path.startswith(for_n8n.PATH):
+                return self.n8n("GET", None)
             screens.get(self)
+
+        def n8n(self, method, body):
+            if self.headers.get("Origin") or not hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {for_n8n.key(hub.settings)}".encode()):
+                return self.reply(401, {"message": "Wrong or missing key"})
+            hub.seen("n8n")
+            path, _, query = self.path.removeprefix(for_n8n.PATH).partition("?")
+            self.reply(*for_n8n.answer(hub.settings, method, path, query, body))
 
         def do_POST(self):
             length = self.headers.get("Content-Length", "")
@@ -451,8 +500,14 @@ def handler(hub):
                     message = json.loads(body)
                 except ValueError:
                     return self.reply(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Not JSON"}})
+                session = hub.greet(message, self.headers)
                 result = answer(hub.tools, message)
-                return self.reply(202) if result is None else self.reply(200, result)
+                return self.reply(202) if result is None else self.reply(200, result, session)
+            if self.path.startswith(for_n8n.PATH):
+                try:
+                    return self.n8n("POST", json.loads(body))
+                except ValueError:
+                    return self.reply(400, {"message": "Not JSON"})
             if self.path.startswith("/api/"):
                 return screens.post(self, body)
             slug = self.path.removeprefix("/sellbird/")

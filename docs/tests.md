@@ -32,7 +32,7 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 
 **The screens and the Mac app**, on Linux:
 
-- 28 checks with the real Baserow: signing in, approving, keeping workspaces apart, settings and new workspaces
+- 46 checks with the real Baserow: signing in, approving, keeping workspaces apart, settings, keys typed in the app, who is connected, and the numbers on the dashboard
 - The app opened every screen, signed itself in, and started from a fresh folder. Docker was a **stand-in** in that test.
 - The real Nod server opened inside the app, signed in, and connected to the hub
 - Pages of other tools could not use the app's controls

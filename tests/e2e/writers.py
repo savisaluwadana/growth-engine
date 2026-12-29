@@ -50,11 +50,11 @@ def expect(name, condition, detail=""):
 
 
 postiz, llm = fakes.postiz(CHANNELS), fakes.llm()
-os.environ["GE_POSTIZ_URL"] = postiz.url
+os.environ.update(GE_POSTIZ_URL=postiz.url, GE_HUB_URL=f"http://127.0.0.1:{HUB}")
 
 
 def use_env(key):
-    (work / "env").write_text(f"BASEROW_EMAIL=writers-{os.getpid()}@example.com\nBASEROW_PASSWORD=writers-password-123\nHUB_TOKEN=test-hub-token\nHUB_PORT={HUB}\n"
+    (work / "env").write_text(f"BASEROW_EMAIL=writers-{os.getpid()}@example.com\nBASEROW_PASSWORD=writers-password-123\nHUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\nHUB_PORT={HUB}\n"
                               f"POSTIZ_API_KEY=test-postiz-key\n" + (f"LLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n" if key else ""))
     return Settings()
 
@@ -79,6 +79,9 @@ def shop(**ai):
 
 shop()
 ids = {r["Slug"]: r["id"] for r in rows.list("brands")}
+the_hub = hub.Hub()
+server = ThreadingHTTPServer(("127.0.0.1", HUB), hub.handler(the_hub))
+threading.Thread(target=server.serve_forever, daemon=True).start()
 workflow.install(settings, state)
 
 
@@ -141,12 +144,10 @@ expect("n8n still writes the captions with the model", n8n() and status(one) == 
 
 print("2. An AI app writes, without any AI key")
 settings = use_env(False)
-workflow.install(settings, state)
+the_hub.settings.reload()  # the same as removing the key in the app. The workflow in n8n does not change.
 shop(writer="app")
 postiz.posts.clear(); postiz.files.clear()
 calls = len(llm.calls)
-server = ThreadingHTTPServer(("127.0.0.1", HUB), hub.handler(hub.Hub()))
-threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def tool(name, **arguments):
@@ -162,7 +163,7 @@ four, draft, other = brief("Night shop", "video"), brief("Not approved yet", "ca
 make()
 expect("the idea waits, and says what to tell your AI app", f"Make idea {four} for test-shop" in (get(four)["Note"] or "") and status(four) == "approved", get(four)["Note"])
 expect("n8n waits too", n8n() and status(four) == "approved" and not postiz.posts, n8n.output[-500:])
-expect("a workspace that uses the model says that the key is missing", status(other) == "error" and "No AI model is set" in get(other)["Note"], get(other)["Note"])
+expect("a workspace that uses the model says that the key is missing", status(other) == "error" and "key of your AI model is missing" in get(other)["Note"], get(other)["Note"])
 work_list = json.loads(tool("get_work", brand="test-shop")[1])
 mine = work_list["ideas"][0]
 expect("get_work gives the approved idea first, with its rules", mine["idea"] == str(four) and mine["missing"] == ["video", "captions"] and work_list["brand"]["banned claims"] == "guaranteed sales"

@@ -73,7 +73,7 @@ function mark(space) {
 
 // ---- Side panel ----
 
-const VIEWS = [['today', 'Today'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings'], ['connections', 'Connections']];
+const VIEWS = [['today', 'Dashboard'], ['ideas', 'Ideas'], ['research', 'Research'], ['leads', 'Leads'], ['results', 'Results'], ['settings', 'Settings'], ['connections', 'Connections']];
 const TOOLS = [['chat', 'Chat with Nod'], ['posts', 'Posts and calendar'], ['sales', 'Sales emails'], ['slides', 'Slide editor'], ['steps', 'Workflows'], ['data', 'All data']];
 
 function rail(open) {
@@ -118,7 +118,7 @@ async function load() {
   spaces = all.workspaces; tools = all.tools; ports = all.sales;
   const [, wanted, page] = location.hash.split('/');
   const next = spaces.find((s) => s.slug === wanted) || spaces.find((s) => s.active) || spaces[0];
-  if (next.slug !== slug) data = null;
+  if (next.slug !== slug) { data = null; numbers = null; }
   slug = next.slug;
   view = VIEWS.some(([id]) => id === page) ? page : 'today';
   document.body.className = app ? 'mac' : '';
@@ -291,7 +291,104 @@ function results() {
       : nothing('Numbers appear a day after your first post goes out.')];
 }
 
-// ---- Today ----
+// ---- Dashboard ----
+
+const METRICS = { views: 'Views', clicks: 'Clicks', replies: 'Replies', likes: 'Likes' };
+const CHANNEL = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', 'linkedin-page': 'LinkedIn page', x: 'X', threads: 'Threads', youtube: 'YouTube', tiktok: 'TikTok', bluesky: 'Bluesky', mastodon: 'Mastodon' };
+let numbers = null, range = 30, metric = 'views', asTable = false;
+
+/** One bar per row, longest first. All bars mean the same thing, so they have one colour. */
+function bars(rows) {
+  const most = Math.max(1, ...rows.map((r) => r[1]));
+  return h('div', { class: 'bars' }, rows.sort((a, b) => b[1] - a[1]).map(([label, value]) => {
+    const line = h('i');
+    line.style.setProperty('--part', `${(value / most) * 100}%`);
+    return h('div', { class: 'barline' }, h('span', {}, label), h('div', { class: 'track' }, line), h('b', {}, number(value)));
+  }));
+}
+
+function ceiling(value) {
+  const step = 10 ** Math.floor(Math.log10(Math.max(value, 1)));
+  return Math.max(4, (value < 40 ? [1, 2, 4, 6, 8, 10] : [1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10]).map((n) => n * step).find((n) => n >= value));
+}
+
+/** New views per day, or per week for 90 days. */
+function chart(days, from) {
+  const wide = range === 90 ? 7 : 1, columns = [];
+  for (let n = days.length; n > 0; n -= wide) columns.unshift({ at: Math.max(0, n - wide), value: days.slice(Math.max(0, n - wide), n).reduce((a, b) => a + b, 0) });
+  const high = ceiling(Math.max(...columns.map((c) => c.value)));
+  const date = (n, full) => new Date(from.getTime() + n * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(full ? { weekday: 'short' } : {}), timeZone: 'UTC' });
+  const name = (c) => (wide === 1 ? date(c.at, true) : `${date(c.at)} to ${date(Math.min(days.length, c.at + wide) - 1)}`);
+  if (asTable) return h('div', { class: 'rows short' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, wide === 1 ? 'Day' : 'Week'), h('th', { scope: 'col' }, METRICS[metric]))), h('tbody', {}, [...columns].reverse().map((c) => h('tr', {}, h('td', {}, name(c)), h('td', {}, number(c.value)))))));
+  const tip = h('div', { class: 'tip', hidden: true });
+  const area = h('div', { class: 'columns', onpointerleave() { tip.hidden = true; } }, columns.map((c, n) => {
+    const column = h('i'), at = (n + .5) / columns.length;
+    column.style.setProperty('--part', `${(c.value / high) * 100}%`);
+    const show = () => { tip.hidden = false; tip.replaceChildren(h('b', {}, `${number(c.value)} ${METRICS[metric].toLowerCase()}`), h('span', {}, name(c))); tip.style.setProperty('--at', `${at * 100}%`); tip.dataset.side = at > .8 ? 'left' : at < .2 ? 'right' : ''; };
+    return h('div', { tabindex: 0, 'aria-label': `${name(c)}: ${number(c.value)}`, onpointerenter: show, onfocus: show, onblur() { tip.hidden = true; } }, column);
+  }));
+  const middle = Math.floor(columns.length / 2);
+  return h('div', { class: 'chart' }, h('div', { class: 'plot' }, [high, high / 2, 0].map((v) => h('div', { class: 'grid' }, h('span', {}, number(v)))), area, tip),
+    h('div', { class: 'dates' }, [0, middle, columns.length - 1].map((n) => h('span', {}, date(n === columns.length - 1 ? days.length - 1 : columns[n].at)))));
+}
+
+/** One sentence about what does better than usual, only when there are enough posts to say so. */
+function lesson(live) {
+  if (live.length < 6) return null;
+  const mean = (list) => list.reduce((a, p) => a + p.total, 0) / list.length, usual = mean(live);
+  const found = ['format', 'channel'].flatMap((by) => [...new Set(live.map((p) => p[by]))].filter(Boolean).map((kind) => ({ by, kind, posts: live.filter((p) => p[by] === kind) })))
+    .filter((g) => g.posts.length >= 3 && g.posts.length < live.length).map((g) => ({ ...g, times: mean(g.posts) / (usual || 1) })).sort((a, b) => b.times - a.times)[0];
+  if (!found || found.times < 1.3) return null;
+  return h('div', { class: 'notice lesson' }, icon('results'), h('p', {}, `${found.by === 'format' ? `Posts made as "${FORMAT[found.kind].toLowerCase()}"` : `Posts on ${CHANNEL[found.kind] || found.kind}`} get ${found.times.toFixed(1)} times the ${metric} of your average post, over ${found.posts.length} posts. Make more of these.`), button('New idea', () => editIdea({ format: found.by === 'format' ? found.kind : 'carousel' })));
+}
+
+function performance() {
+  const box = h('section', { class: 'performance' });
+  const paint = () => {
+    const column = Object.keys(METRICS).indexOf(metric) + 2, all = numbers.gains;
+    const sum = (index, from, to) => all.reduce((n, g) => (g[0] >= from && g[0] < to ? n + g[index] : n), 0);
+    const compare = (index) => {
+      const now = sum(index, 0, range), before = sum(index, range, range * 2);
+      if (!before) return now ? 'No earlier numbers yet' : 'Nothing yet';
+      const change = Math.round((now / before - 1) * 100);
+      return change ? `${change > 0 ? 'Up' : 'Down'} ${Math.abs(change).toLocaleString()}% on the ${range} days before` : `Same as the ${range} days before`;
+    };
+    const days = Array(range).fill(0), posts = {};
+    for (const g of all) if (g[0] < range) { days[range - 1 - g[0]] += g[column]; posts[g[1]] = (posts[g[1]] || 0) + g[column]; }
+    const live = Object.entries(numbers.posts).filter(([id, p]) => p.first < range || posts[id]).map(([id, p]) => ({ ...p, total: posts[id] || 0 })).sort((a, b) => b.total - a.total);
+    const group = (by, names) => bars(Object.entries(live.reduce((out, p) => { const name = names[p[by]] || p[by] || 'Other'; out[name] = (out[name] || 0) + p.total; return out; }, {})));
+    const first = new Date(new Date(`${numbers.today}T00:00:00Z`).getTime() - (range - 1) * 864e5);
+    box.replaceChildren(
+      h('div', { class: 'title' }, h('h2', {}, 'Performance'), h('div', { class: 'pick', role: 'group', 'aria-label': 'Time' }, [7, 30, 90].map((n) => h('button', { type: 'button', 'aria-pressed': String(range === n), onclick() { range = n; paint(); } }, `${n} days`)))),
+      all.length ? '' : h('p', { class: 'soft gap' }, 'The numbers start a day after your first post goes out. Until then everything here is 0.'),
+      h('div', { class: 'strip tiles' }, Object.entries(METRICS).map(([id, label], n) => h('button', { type: 'button', 'aria-pressed': String(metric === id), onclick() { metric = id; paint(); } }, h('span', {}, label), h('b', {}, number(sum(n + 2, 0, range))), h('small', {}, compare(n + 2))))),
+      ...(all.length ? [h('div', { class: 'title' }, h('h3', {}, `New ${METRICS[metric].toLowerCase()} per ${range === 90 ? 'week' : 'day'}`), button(asTable ? 'Show as chart' : 'Show as table', () => { asTable = !asTable; paint(); }, 'plain')), chart(days, first),
+        lesson(live) || '',
+        h('div', { class: 'halves' }, h('div', {}, h('h3', {}, `${METRICS[metric]} by channel`), group('channel', CHANNEL)), h('div', {}, h('h3', {}, `${METRICS[metric]} by format`), group('format', FORMAT))),
+        h('div', { class: 'title' }, h('h2', {}, 'Best posts'), button('All posts', () => go(slug, 'results'), 'plain')),
+        h('div', { class: 'rows' }, live.slice(0, 5).map((p) => h('div', { class: 'row pictured small' }, h('span', { class: 'thumb' }, p.files.length ? media(p.files[0]) : icon(p.format || 'text')),
+          h('div', {}, h('h3', {}, p.title), h('div', { class: 'facts' }, [CHANNEL[p.channel] || p.channel, FORMAT[p.format]].filter(Boolean).map((x) => h('span', {}, x)))), h('b', { class: 'big' }, number(p.total)))))] : []),
+      numbers.ventures.length > 1 ? h('div', { class: 'ventures' }, h('h2', {}, 'All workspaces, last 30 days'), h('div', { class: 'rows' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Workspace', 'Views', 'Change', 'Clicks', 'New posts', 'Leads'].map((x) => h('th', { scope: 'col' }, x)))),
+        h('tbody', {}, numbers.ventures.map((v) => h('tr', {}, h('td', {}, h('button', { type: 'button', class: 'text', onclick: () => go(v.slug, 'today') }, v.name), spark(v.days)), ...[number(v.views), v.before ? `${v.views >= v.before ? '+' : '\u2212'}${Math.abs(Math.round((v.views / v.before - 1) * 100))}%` : '', number(v.clicks), String(v.live), String(v.leads)].map((x) => h('td', {}, x)))))))) : '');
+  };
+  const here = slug;
+  if (numbers?.slug === slug) paint(); else box.replaceChildren(h('p', { class: 'soft' }, 'Loading the numbers'));
+  api(`numbers/${slug}`).then((found) => { if (here !== slug) return; const same = numbers?.slug === slug && JSON.stringify(numbers.gains) === JSON.stringify(found.gains); numbers = { ...found, slug }; if (!same) paint(); }).catch((error) => { if (!numbers) box.replaceChildren(h('p', { class: 'soft' }, error.message)); });
+  return box;
+}
+
+function spark(days) {
+  if (!days.some(Boolean)) return null;
+  const most = Math.max(1, ...days);
+  return h('div', { class: 'spark', 'aria-hidden': 'true' }, days.map((d) => { const bar = h('i'); bar.style.setProperty('--part', `${(d / most) * 100}%`); return bar; }));
+}
+
+function pipeline() {
+  if (!data.leads.length) return null;
+  const stages = Object.entries(data.leads.reduce((out, l) => { const name = (l.stage || 'new').replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()); out[name] = (out[name] || 0) + 1; return out; }, {}));
+  return h('section', {}, h('div', { class: 'title' }, h('h2', {}, 'Leads by stage'), button('All leads', () => go(slug, 'leads'), 'plain')), bars(stages));
+}
 
 function today() {
   const waiting = data.briefs.filter((b) => ['draft', 'error'].includes(b.status));
@@ -302,15 +399,17 @@ function today() {
   api('health').then((all) => {
     const broken = all.filter((x) => !x.ready);
     health.hidden = !broken.length;
-    health.replaceChildren(icon('alert'), h('div', {}, h('h2', {}, 'Not ready yet'), h('ul', {}, broken.map((x) => h('li', {}, `${x.name}: ${x.fix}`)))), app ? button('Open the start screen', () => app.setup()) : '');
+    health.replaceChildren(icon('alert'), h('div', {}, h('h2', {}, 'Not ready yet'), h('ul', {}, broken.map((x) => h('li', {}, `${x.name}: ${x.fix}`)))), button('Open Connections', () => go(slug, 'connections')));
   }).catch(() => {});
   const cell = (label, n, page, tab) => h('button', { type: 'button', onclick() { if (tab) filter = tab; go(slug, page); } }, h('span', {}, label), h('b', {}, String(n)));
   const at = (status) => data.briefs.filter((b) => b.status === status).length;
-  return [head(total ? `${total} ${total === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you', total ? 'Approve what is good. Everything else waits.' : 'You are all caught up in this workspace.', addIdea(true)),
+  return [head('Dashboard', total ? `${total} ${total === 1 ? 'thing needs' : 'things need'} you in this workspace.` : 'Nothing needs you in this workspace.', addIdea(true)),
     health,
-    h('div', { class: 'strip' }, cell('Ideas to approve', waiting.length, 'ideas', 'waiting'), cell('Being made', at('approved'), 'ideas', 'making'), cell('In Postiz', at('drafted'), 'ideas', 'ready'), cell('New findings', fresh, 'research')),
-    people.length ? list('People waiting for an answer', people.map(lead)) : null,
-    waiting.length || !people.length ? list('Ideas to approve', waiting.map(idea), 'Ask Penny in Nod for ideas, or add one yourself.', addIdea()) : null];
+    h('div', { class: 'strip' }, cell('Ideas to approve', waiting.length, 'ideas', 'waiting'), cell('Being made', at('approved'), 'ideas', 'making'), cell('People to answer', people.length, 'leads'), cell('New findings', fresh, 'research')),
+    performance(), pipeline(),
+    people.length ? list('People waiting for an answer', people.slice(0, 3).map(lead)) : null,
+    waiting.length || !people.length ? list('Ideas to approve', waiting.slice(0, 3).map(idea), 'Ask Penny in Nod for ideas, or add one yourself.', addIdea()) : null,
+    waiting.length > 3 ? h('div', {}, button(`See all ${waiting.length}`, () => { filter = 'waiting'; go(slug, 'ideas'); })) : null];
 }
 
 // ---- Forms ----
@@ -477,29 +576,116 @@ function addConnection() {
   dialog('Add an MCP connection', false, form);
 }
 
-/** A command with a button to copy it. */
-const copyable = (value) => h('div', { class: 'copy' }, h('pre', {}, value), button('Copy', async () => { await navigator.clipboard.writeText(value); toast('Copied.'); }, 'plain'));
+const APPS = { claude: ['Claude Code', /claude/i], codex: ['Codex', /codex/i] };
+const since = (seconds) => (seconds < 90 ? 'just now' : seconds < 5400 ? `${Math.round(seconds / 60)} minutes ago` : seconds < 129600 ? `${Math.round(seconds / 3600)} hours ago` : `${Math.round(seconds / 86400)} days ago`);
+const lamp = (good, words) => h('span', { class: `state ${good ? 'drafted' : 'off-line'}` }, words);
+
+/** The AI apps that have been here through MCP. Claude Code and Codex are always listed, so you can connect them. */
+function appsSeen(all) {
+  const known = Object.entries(APPS).map(([id, [name, test]]) => ({ id, name, seen: all.apps.filter((a) => test.test(a.name)).sort((a, b) => a.ago - b.ago)[0] }));
+  const others = all.apps.filter((a) => a.name !== 'n8n' && !Object.values(APPS).some(([, test]) => test.test(a.name))).map((a) => ({ name: a.name, seen: a }));
+  return [...known, ...others];
+}
+
+async function connectApp(id, name) {
+  const { command } = await api('connect-app', { app: id });
+  const wait = h('p', { class: 'state' }, 'Waiting for the first connection');
+  dialog(`Connect ${name}`, false, h('div', { class: 'steps' },
+    h('p', {}, id === 'other' ? 'Add an MCP server with this address and header in your app.' : 'Paste this in the Terminal once. Then open the app.'),
+    h('pre', {}, command), h('p', { class: 'soft' }, 'This contains a private key. It lets the app suggest ideas and make drafts. It cannot approve or publish.'), wait),
+  h('div', { class: 'end' }, button('Close', () => $('dialog').close()), button('Copy', async () => { await navigator.clipboard.writeText(command); toast('Copied.'); }, true)));
+  const before = Date.now();
+  const look = async () => {
+    if (!wait.isConnected || !$('dialog').open) return;
+    const now = await api('connections').catch(() => null);
+    const found = now && appsSeen(now).find((a) => (id === 'other' ? !APPS[a.id] : a.id === id) && a.seen && a.seen.ago * 1000 < Date.now() - before + 3000);
+    if (found) { wait.className = 'state drafted'; wait.textContent = `${found.name} is connected`; await connections(); return; }
+    setTimeout(look, 3000);
+  };
+  look();
+}
+
+function modelForm(all) {
+  const names = { openrouter: 'OpenRouter (hundreds of models, one key)', deepseek: 'DeepSeek, directly', ollama: 'Free, on this computer (Ollama)', other: 'Another service' };
+  const now = Object.entries(all.services).find(([, base]) => base === all.base)?.[0] || (all.base ? 'other' : 'openrouter');
+  const wrong = h('span', { class: 'problem', role: 'alert' }), price = h('small', {}, '');
+  let list = [];
+  const service = choose('service', 'Service', Object.entries(names), now, { onchange: turn });
+  const address = text('base', 'Address of the service', all.base, 'It usually ends with /v1.', { type: 'url' });
+  const key = text('key', 'Key', '', ' ', { type: 'password', autocomplete: 'off' });
+  const options = h('datalist', { id: 'models' });
+  const model = text('model', 'Model', all.words, null, { list: 'models', autocomplete: 'off', placeholder: 'Type to search, for example deepseek', oninput: cost });
+  model.append(price, options);
+  const get = (field) => field.querySelector('input, select');
+  const base = () => (get(service).value === 'other' ? get(address).value : all.services[get(service).value]);
+  function cost() { const found = list.find((m) => m.id === get(model).value.trim()); price.textContent = found?.price ? (found.price === 'Free' ? 'Free' : `${found.price} per million tokens`) : list.length ? `${list.length} models to choose from` : ''; }
+  async function fill() {
+    list = [];
+    try { list = await api('list-models', { base: base(), key: get(key).value }); } catch { /* the person can still type a name */ }
+    options.replaceChildren(...list.map((m) => h('option', { value: m.id }, [m.name, m.price].filter(Boolean).join(', '))));
+    cost();
+  }
+  function turn() {
+    const chosen = get(service).value;
+    address.hidden = chosen !== 'other'; key.hidden = chosen === 'ollama';
+    key.querySelector('small').textContent = chosen === now && all.has.model ? 'A key is saved. Leave this empty to keep it.' : { openrouter: 'Make one on openrouter.ai, under Keys.', deepseek: 'Make one on platform.deepseek.com, under API keys.' }[chosen] || '';
+    get(model).value = chosen === now ? all.words : '';
+    fill();
+  }
+  get(key).addEventListener('change', fill);
+  turn();
+  return h('form', { async onsubmit(event) {
+    event.preventDefault();
+    const go = event.currentTarget.querySelector('.main');
+    go.disabled = true; go.textContent = 'Testing'; wrong.textContent = '';
+    try { await api('model', { base: base(), key: get(key).value, model: get(model).value }); toast('It works, and it is saved.'); await connections(); } catch (error) { wrong.textContent = error.message; }
+    go.disabled = false; go.textContent = 'Test and save';
+  } }, service, address, key, model, h('div', { class: 'end' }, wrong, h('button', { class: 'button main' }, 'Test and save')));
+}
+
+function keyForm(label, hint, path, saved, done, link) {
+  const input = h('input', { type: 'password', autocomplete: 'off', 'aria-label': label, placeholder: saved ? 'Saved. Paste a new key to change it.' : 'Paste the key' });
+  const wrong = h('p', { class: 'problem', role: 'alert' });
+  return h('form', { class: 'one', async onsubmit(event) {
+    event.preventDefault(); wrong.textContent = '';
+    try { toast(done(await api(path, { key: input.value }))); await connections(); } catch (error) { wrong.textContent = error.message; }
+  } }, h('div', { class: 'search near' }, input, h('button', { class: 'button' }, 'Save')), h('small', { class: 'soft' }, hint, link ? [' ', link] : null), wrong);
+}
+
+/** Shows the form when something is not connected yet. After that, only its state and a button to change it. */
+function folded(good, words, form) {
+  if (!good) return [lamp(false, 'Not connected'), form()];
+  const place = h('div', {}), open = h('div', { class: 'title flat' }, lamp(true, words), button('Change', () => { place.replaceChildren(form()); open.lastChild.remove(); }));
+  return [open, place];
+}
+
+/** Who writes: the AI model, or an AI app that is really connected. */
+function writerChoice(all, w) {
+  const linked = appsSeen(all).filter((a) => a.seen && APPS[a.id]);
+  const pick = h('select', { 'aria-label': `Who writes for ${w.name}`, async onchange() {
+    try { await api(`writer/${w.slug}`, { writer: pick.value }); toast('Saved.'); } catch (error) { toast(error.message); }
+  } }, h('option', { value: 'model', selected: w.writer === 'model' }, all.model_ready ? `${all.words.split('/').at(-1)}, by itself` : 'AI model (no key yet)'),
+  h('option', { value: 'app', selected: w.writer === 'app', disabled: !linked.length && w.writer !== 'app' }, linked.length ? `${linked.map((a) => a.name).join(' or ')}, when I ask` : 'Claude Code or Codex (connect it first)'));
+  return h('div', { class: 'row' }, h('h3', {}, w.name), pick);
+}
 
 async function connections() {
   const all = await api('connections');
-  const key = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'OpenRouter key', placeholder: all.openrouter ? 'A key is saved. Paste a new one to change it.' : 'Paste your OpenRouter key' });
+  if (view !== 'connections') return;
   const used = all.spending.filter((x) => x.pieces), extra = Object.keys(all.use).length || all.mcp.length;
-  $('page').replaceChildren(head('Connections', 'Two ways to write posts and design videos. Choose one for each workspace, and change it whenever you like.'),
+  const key = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'OpenRouter key', placeholder: all.openrouter ? 'A key is saved. Paste a new one to change it.' : 'Paste your OpenRouter key' });
+  const parts = h('div', { class: 'rows' }, h('div', { class: 'row' }, 'Looking'));
+  api('health').then((found) => parts.replaceChildren(...found.filter((x) => !['AI model', 'Postiz key'].includes(x.name)).map((x) => h('div', { class: 'row' }, h('div', {}, h('h3', {}, x.name), x.fix ? h('p', {}, x.fix) : null), lamp(x.ready, x.ready ? 'Running' : 'Not running'))))).catch((error) => parts.replaceChildren(h('div', { class: 'row' }, error.message)));
+  $('page').replaceChildren(head('Connections', 'Everything the platform uses, for all your workspaces. Keys are saved only on this computer.'),
     h('div', { class: 'panels' },
-      panel('1. AI model with a key', 'Works by itself, day and night. DeepSeek through OpenRouter is a cheap choice.',
-        h('div', { class: 'facts' }, h('span', { class: `state ${all.model_ready ? 'drafted' : 'draft'}` }, all.model_ready ? all.words : 'No key yet')),
-        h('small', { class: 'soft' }, 'It writes the words and designs each HyperFrames video. Set the key and the model on the start screen, or in the .env file.')),
-      panel('2. Your AI app, through MCP', 'Claude Code or Codex works with your own plan, so you need no key here. It works when you ask it.',
-        h('small', { class: 'soft' }, 'Run one of these once. YOUR_HUB_TOKEN is the HUB_TOKEN in your .env file.'),
-        h('h3', {}, 'Claude Code'), copyable(`claude mcp add --transport http growth-engine ${all.hub} --header "Authorization: Bearer YOUR_HUB_TOKEN"`),
-        h('h3', {}, 'Codex'), copyable(`export GROWTH_HUB_TOKEN=YOUR_HUB_TOKEN\ncodex mcp add growth-engine --url ${all.hub} --bearer-token-env-var GROWTH_HUB_TOKEN`),
-        h('h3', {}, 'Then ask it'), copyable(`Use growth-engine. Take the approved ideas of ${all.writers[0]?.slug || 'my-brand'}, design the videos with HyperFrames, look at each preview and improve it, then save the videos and the captions.`)),
-      panel('Who writes for each workspace', 'Everything becomes a draft, whoever writes it.', h('div', { class: 'rows' }, all.writers.map((w) => {
-        const pick = h('select', { 'aria-label': `Who writes for ${w.name}`, async onchange() {
-          try { await api(`writer/${w.slug}`, { writer: pick.value }); toast('Saved.'); } catch (error) { toast(error.message); }
-        } }, Object.entries(WRITERS).map(([id, label]) => h('option', { value: id, selected: id === w.writer }, label)));
-        return h('div', { class: 'row' }, h('h3', {}, w.name), pick);
-      }))),
+      panel('AI model', 'Writes posts and designs videos by itself, day and night.', folded(all.model_ready, `Connected to ${all.words}`, () => modelForm(all))),
+      panel('AI apps', 'Claude Code and Codex work through MCP with your own plan, so they need no AI key. They work when you ask them.', h('div', { class: 'rows' }, appsSeen(all).map((a) => h('div', { class: 'row' },
+        h('div', {}, h('h3', {}, a.name), lamp(a.seen, a.seen ? `Connected, last used ${since(a.seen.ago)}` : 'Not connected')), a.id ? button(a.seen ? 'Connect again' : 'Connect', () => connectApp(a.id, a.name), !a.seen && !all.model_ready) : null))),
+      h('div', { class: 'does' }, button([icon('plus'), 'Another MCP app'], () => connectApp('other', 'another app')))),
+      panel('Who writes for each workspace', 'Everything becomes a draft, whoever writes it.', h('div', { class: 'rows' }, all.writers.map((w) => writerChoice(all, w)))),
+      panel('Posting', 'Postiz puts the drafts on your calendar.', folded(all.has.postiz, 'Connected', () => keyForm('Postiz key', 'In Postiz: Settings, Developers, Public API.', 'postiz-key', all.has.postiz, (r) => `Connected. ${r.channels} ${r.channels === 1 ? 'channel' : 'channels'} found.`, h('button', { type: 'button', class: 'text', onclick: () => openTool('posts') }, 'Open Postiz')))),
+      panel('Search on X', 'Optional. Reddit, YouTube, Hacker News and GitHub work without a key.', folded(all.has.x, 'Connected', () => keyForm('X API token', 'The bearer token of the official X API.', 'x-key', all.has.x, () => 'Saved.'))),
+      panel('Parts of the platform', 'The open source tools that run on this computer.', parts),
       h('details', { class: 'panel extra', open: Boolean(extra) }, h('summary', {}, h('h2', {}, 'Extra: paid AI pictures and videos'), h('p', {}, 'For realistic pictures and film. Switched off until you give a workspace a monthly limit in its settings.')),
         h('div', { class: 'fields' }, h('h3', {}, 'OpenRouter key'), h('div', { class: 'search near' }, key, button('Save key', async () => { await api('openrouter-key', { key: key.value }); toast('Saved.'); await load(); })),
           h('h3', {}, HOW.picture), maker('picture', all), h('h3', {}, HOW.video), maker('video', all),

@@ -21,7 +21,7 @@ It suggests and prepares everything. **You approve, and you publish.**
 
 ## The Mac app
 
-One window with a **workspace for each venture**: approve ideas, look at slides and videos, answer leads and see results. Nod, Postiz, Sellbird, n8n and Baserow open inside it, and a Start button runs everything.
+One window with a **workspace for each venture**: a dashboard with your numbers, keys and connections without editing files, approve ideas, look at slides and videos, answer leads and see results. Nod, Postiz, Sellbird, n8n and Baserow open inside it, and a Start button runs everything.
 
 ```bash
 cd growth-engine/desktop
@@ -87,7 +87,7 @@ Purple parts find and suggest. Green parts store and make. Grey parts are your d
 1. **Agents suggest, you decide.** The hub gives them no way to approve, send or publish.
 2. **Brands never mix.** Every record belongs to one brand, and each channel is checked twice before a draft is made.
 3. **No duplicates.** If something fails halfway, the next run finishes the job without posting twice.
-4. **Private by default.** Every address is open to your own computer only.
+4. **Private by default.** Every address is open to your own computer only. n8n and the AI apps never get your AI or Postiz key: the hub adds it for them.
 
 How to use DeepSeek, Claude Code or Codex: [docs/ai-writers.md](docs/ai-writers.md)
 
@@ -144,6 +144,7 @@ More detail, limits and reasons: [docs/how-it-works.md](docs/how-it-works.md)
 1. Once a day the hub copies views, clicks, replies and likes from Postiz to the **results** table.
 2. Useful sales replies become new findings, without names. You accept or reject them.
 3. Penny reads both before she suggests the next ideas.
+4. The **dashboard** shows what was new each day: views, clicks, replies and likes, by channel and by format, your best posts, and all workspaces next to each other. When one format or channel does clearly better, it says so.
 
 ### 8. Finding new skills
 
@@ -179,15 +180,16 @@ docker compose up -d        # the first start builds and downloads a lot, so giv
 python3 ge.py setup         # creates your Baserow account and tables
 ```
 
-1. **AI model:** put `LLM_API_KEY` and `LLM_MODEL` in `.env`.
-2. **Postiz:** open http://localhost:4007 and create your account. Connect a channel and put it in a group named after the brand. Copy your key from Settings > Developers > Public API into `POSTIZ_API_KEY` in `.env`.
-3. **n8n:** open http://localhost:5678 and create your account.
-4. **Brands:** run `python3 ge.py channels`, copy the IDs into the files in `brands/`, then run:
+1. **Your screens:** open http://localhost:8090 and sign in with `DASHBOARD_KEY` from `.env`. The Mac app does this for you.
+2. **Postiz:** open http://localhost:4007 and create your account. Connect a channel and put it in a group named after the brand.
+3. **Keys:** open **Connections** in your screens. Add an AI model, or connect Claude Code or Codex. Paste your Postiz key from Settings > Developers > Public API. They work at once.
+4. **n8n:** open http://localhost:5678 and create your account.
+5. **Brands:** tick the channels in **Settings** of each workspace, then run:
 
 ```bash
 python3 ge.py brands        # copies brands to Baserow
 python3 ge.py install       # puts the workflow in n8n, switched off
-docker compose up -d --force-recreate hub   # reads your new keys
+docker compose restart n8n
 python3 ge.py check         # tells you what still needs fixing
 ```
 
@@ -220,14 +222,15 @@ Choose **New workspace** in the Mac app, or copy a file in `brands/` and follow 
 
 | Add | What it would do here | Where it connects | Licence |
 |---|---|---|---|
-| [LiteLLM](https://github.com/BerriAI/litellm) | A monthly AI spending limit per brand, and one place to switch models | Between every part and the AI model | MIT, except its enterprise folder |
-| [Umami](https://github.com/umami-software/umami) | Shows which posts and emails bring people to your website | Results table | MIT |
+| [Umami](https://github.com/umami-software/umami) | Shows which posts and emails bring people to your website. It also has an MCP server of its own. | Dashboard and results table | MIT |
 | [Dub](https://github.com/dubinc/dub) | Short links that count clicks per post | Captions and the results table | AGPL, except its enterprise folders |
 | [Listmonk](https://github.com/knadh/listmonk) | Newsletters, for example for Into The Prompt | Accepted findings and published posts | AGPL |
 | [Chatwoot](https://github.com/chatwoot/chatwoot) | One inbox for Instagram, Facebook and WhatsApp messages. Meta must approve your app first. | Leads and findings, like Sellbird's replies | MIT, except its enterprise folder |
+| [SerpBear](https://github.com/towfiqi/serpbear) | Your places in Google for each search word, with Google Search Console | Dashboard and findings | MIT |
 | [Crawl4AI](https://github.com/unclecode/crawl4ai) | Reads competitor pages and your own site for facts and ideas | Findings table | Apache 2.0 |
-| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | AI pictures as backgrounds for slides and videos. Needs a good graphics card, and each image model has its own licence. | The makers | GPL |
 | [Atomic CRM](https://github.com/marmelab/atomic-crm) or [Twenty](https://github.com/twentyhq/twenty) | A full CRM, when the leads table becomes too small | Leads table | MIT, or mostly AGPL |
+| [LiteLLM](https://github.com/BerriAI/litellm) | A monthly AI spending limit per brand, and one place to switch models | Between every part and the AI model | MIT, except its enterprise folder |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | AI pictures as backgrounds for slides and videos. Needs a good graphics card, and each image model has its own licence. | The makers | GPL |
 | [AgentSDR](https://github.com/Kandid-ai/AgentSDR) | Outreach on LinkedIn and WhatsApp too. Automation can break LinkedIn's rules, so read them first. | Next to Sellbird, into the leads table | MIT |
 | [Dittofeed](https://github.com/dittofeed/dittofeed) | Automatic emails for people who signed up | Leads and your own products | MIT |
 | [Langfuse](https://github.com/langfuse/langfuse) | Shows what every AI call said and cost | Hub and n8n | MIT, except its enterprise folders |

@@ -45,7 +45,7 @@ def search(topic, sources, settings, output, mock=False):
         if settings.get("X_BEARER_TOKEN"):
             env.update(X_BEARER_TOKEN=settings.get("X_BEARER_TOKEN"), LAST30DAYS_X_BACKEND="xapi")
         else:
-            print("  X is skipped: X_BEARER_TOKEN is empty in .env.")
+            print("  X is skipped: its token is not set. Add it in the app, under Connections.")
             sources = [s for s in sources if s != "x"]
     if not sources:
         raise Problem("This brand has no research source that can run.")

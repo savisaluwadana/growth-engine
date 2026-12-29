@@ -12,7 +12,7 @@ import time
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import unquote, urlsplit
 
-from . import ai, brands, generate, research
+from . import ai, analytics, brands, generate, mcp, research
 from .config import ROOT, STATE_DIR, Problem
 from .http import HttpError, request, send
 
@@ -52,6 +52,7 @@ def by_app(brief):
 class Dashboard:
     def __init__(self, hub):
         self.hub, self.lock, self.tries = hub, threading.Lock(), []
+        hub.counted = (0, None)
 
     # ---- Signing in ----
 
@@ -196,6 +197,17 @@ class Dashboard:
                         for i, r in sorted(latest.items(), key=lambda x: -float(x[1]["Views"] or 0))[:100]],
             "research": self.hub.tools().jobs.get(slug), "paid": self.file(slug).get("ai", {}).get("monthly_limit", generate.USUAL_LIMIT) > 0}
 
+    def see_numbers(self, slug):
+        """New views, clicks, replies and likes per day, and all workspaces next to each other. Read again after ten minutes."""
+        when, tables = self.hub.counted
+        if time.time() - when > 600:
+            tables = {t: self.rows.list(t) for t in ("results", "content", "briefs", "leads", "brands")}
+            self.hub.counted = (time.time(), tables)
+        ids = {r["Slug"]: r["id"] for r in tables["brands"]}
+        self.file(slug)
+        return {**analytics.workspace(tables, ids.get(slug), files_of),
+                "ventures": analytics.ventures(tables, [{"slug": b["slug"], "name": b["name"], "id": ids[b["slug"]]} for b in brands.load() if b["slug"] in ids])}
+
     def see_settings(self, slug):
         return {"brand": self.file(slug), "usual_limit": generate.USUAL_LIMIT, "spent": generate.spent(self.rows, self.hub.tools().brand(slug)["id"]) if self.file(slug).get("active", True) else None,
                 "look": brands.LOOK, "music": brands.MUSIC, "voices": brands.VOICES,
@@ -224,8 +236,9 @@ class Dashboard:
             except OSError:
                 return False
         if any(b.get("ai", {}).get("writer", "model") == "model" for b in brands.load()):
-            add("AI model", s.get("LLM_API_KEY") and s.get("LLM_MODEL"), "Add the AI key and the model name, or let your AI app write in every workspace.")
-        add("Postiz key", s.get("POSTIZ_API_KEY"), "Create it in Postiz: Settings > Developers > Public API.")
+            add("AI model", ai.ready(s), "Add a key under Connections, or let your AI app write in every workspace.")
+        add("Postiz key", s.get("POSTIZ_API_KEY"), "Add it under Connections, so drafts can be made.")
+        add("n8n", time.time() - (self.hub.clients.get("n8n") or {}).get("last", 0) < 600, "n8n has not looked for work in the last 10 minutes. Open Workflows and publish the workflow.")
         add("Postiz", runs(s.postiz_url), "Postiz is not running, or still starting.")
         parts = s.get("COMPOSE_PROFILES").split(",")
         if "makers" in parts:
@@ -241,6 +254,8 @@ class Dashboard:
         s = self.hub.settings
         return {"openrouter": bool(generate.key(s)), "words": s.get("LLM_MODEL"), "mcp": [{k: c[k] for k in ("id", "name", "url")} for c in data["mcp"]], "use": data["use"],
                 "spending": [{"name": name, **generate.spent(self.rows, i)} for i, name in names.items()], "hub": f"{s.hub_url}/mcp", "model_ready": ai.ready(s),
+                "base": s.get("LLM_BASE_URL"), "services": ai.SERVICES, "has": {"model": bool(s.get("LLM_API_KEY")), "postiz": bool(s.get("POSTIZ_API_KEY")), "x": bool(s.get("X_BEARER_TOKEN"))},
+                "apps": [{"name": n, "version": c.get("version", ""), "ago": round(time.time() - c["last"])} for n, c in self.hub.clients.items()],
                 "writers": [{"slug": b["slug"], "name": b["name"], "writer": b.get("ai", {}).get("writer", "model")} for b in brands.load()]}
 
     def see_models(self, kind):
@@ -250,6 +265,68 @@ class Dashboard:
         return generate.tools(ident, "video")
 
     # ---- Changing ----
+
+    def try_model(self, given):
+        """The settings as they would be with this service, key and model. The old key never goes to another service."""
+        s = self.hub.settings
+        base, token, model = (str(given.get(k) or "").strip() for k in ("base", "key", "model"))
+        base = mcp.checked(base).rstrip("/")
+        local = urlsplit(base).hostname in ("localhost", "127.0.0.1", "::1")
+        if not token:
+            if s.get("LLM_API_KEY") and base == s.get("LLM_BASE_URL").rstrip("/"):
+                token = s.get("LLM_API_KEY")
+            elif local:
+                token = "local"
+        return base, token, model
+
+    def do_list_models(self, given):
+        base, token, _ = self.try_model(given)
+        try:
+            return ai.models(base, token)
+        except HttpError as error:
+            raise Problem("Paste the key first." if error.status in (401, 403) else f"This service did not give a list of models ({error.status}).") from None
+
+    def do_model(self, given):
+        """Asks the model one short question first. The key is only saved when it answers."""
+        base, token, model = self.try_model(given)
+        if not token or not model:
+            raise Problem("Paste the key of this service." if not token else "Choose a model.")
+        if not re.fullmatch(r"[!-~]+", token + model):
+            raise Problem("A key and a model name have no spaces.")
+        wanted = {"LLM_BASE_URL": base, "LLM_API_KEY": token, "LLM_MODEL": model}
+
+        class Trial(dict):
+            need = dict.get
+        try:
+            answer = ai.ask(Trial(wanted), "You test a connection.", "Answer with the one word: ready", timeout=90)
+        except OSError:
+            raise Problem("This service did not answer. Is it running, and is the address right?") from None
+        self.hub.settings.save_keys(wanted)
+        return {"answer": answer[:80]}
+
+    def do_postiz_key(self, given):
+        token = str(given.get("key") or "").strip()
+        if not re.fullmatch(r"[!-~]{8,500}", token):
+            raise Problem("Paste the key from Postiz.")
+        try:
+            found = request("GET", f"{self.hub.settings.postiz_url}/integrations", headers={"Authorization": token})
+        except HttpError as error:
+            if error.status == 401:
+                raise Problem("Postiz did not accept this key.") from None
+            raise
+        self.hub.settings.save_keys({"POSTIZ_API_KEY": token})
+        return {"channels": len(found)}
+
+    def do_x_key(self, given):
+        self.hub.settings.save_keys({"X_BEARER_TOKEN": str(given.get("key") or "").strip()})
+        return {"ok": True}
+
+    def do_connect_app(self, given):
+        """The command that connects an AI app, with the key of the hub in it. That key can suggest and make drafts, never approve."""
+        address, token = f"{self.hub.settings.hub_url}/mcp", self.hub.token
+        return {"claude": {"command": f'claude mcp add --scope user --transport http growth-engine {address} --header "Authorization: Bearer {token}"'},
+                "codex": {"command": f"echo \"export GROWTH_HUB_TOKEN='{token}'\" >> ~/.zshrc && source ~/.zshrc\ncodex mcp add growth-engine --url {address} --bearer-token-env-var GROWTH_HUB_TOKEN"},
+                }.get(given.get("app")) or {"command": f"Address: {address}\nHeader:  Authorization: Bearer {token}"}
 
     def do_openrouter_key(self, given):
         token = str(given.get("key") or "").strip()

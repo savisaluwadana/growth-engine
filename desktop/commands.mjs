@@ -1,6 +1,6 @@
 // Runs the same commands you would type in the terminal: docker compose and ge.py.
 import { execFile, spawn } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,20 +19,6 @@ export function readEnv(file) {
     if (found) values[found[1]] = found[2].trim().replace(/^['"]|['"]$/g, '');
   }
   return values;
-}
-
-/** Changes only these lines, and keeps everything else in the file. */
-export function writeEnv(file, changes) {
-  let text = readFileSync(file, 'utf8');
-  for (const [name, value] of Object.entries(changes)) {
-    if (/[\r\n]/.test(value)) throw new Error('A key cannot have more than one line.');
-    const line = `${name}=${value}`;
-    const place = new RegExp(`^${name}=.*$`, 'm');
-    text = place.test(text) ? text.replace(place, () => line) : `${text.trimEnd()}\n${line}\n`;
-  }
-  writeFileSync(`${file}.new`, text, { mode: 0o600 });
-  chmodSync(`${file}.new`, 0o600);
-  renameSync(`${file}.new`, file);
 }
 
 const quick = (command, args, cwd) => new Promise((done) => execFile(command, args, { env, cwd, timeout: 20000 }, (error, out) => done(error ? null : out.trim())));

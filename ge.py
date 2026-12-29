@@ -50,9 +50,10 @@ def cmd_channels(_):
               f'    postiz_channel_id = "{channel["id"]}"{state}')
 
 
-def cmd_install(_):
+def cmd_install(args):
     settings = Settings()
-    workflow.install(settings, load_state())
+    if not workflow.install(settings, load_state(), args.once):
+        return print(f'"{workflow.NAME}" is already in n8n.')
     print(f'Installed "{workflow.NAME}" in n8n. It is switched off.\n'
           'If n8n was already running it, run "docker compose restart n8n". Then open n8n, run it by hand, and publish it.')
 
@@ -217,6 +218,8 @@ def main():
             sub.add_argument("brand", help="the brand file name without .toml")
         if name == "sellbird":
             sub.add_argument("arguments", nargs=argparse.REMAINDER, help="the Sellbird command")
+        if name == "install":
+            sub.add_argument("--once", action="store_true", help="do nothing when this version is already in n8n")
         if name == "skills":
             sub.add_argument("what", choices=["find", "check", "install"])
             sub.add_argument("words", nargs="*", help="what to look for, or owner/repo")

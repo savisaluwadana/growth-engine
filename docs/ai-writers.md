@@ -1,6 +1,6 @@
 # Who writes: an AI model, or Claude Code and Codex
 
-Each workspace has one of two writers. Change it under **Connections**, or in the settings of the workspace.
+Each workspace has one of two writers. Change it on the **Connections** page. Claude Code and Codex can be chosen there once they are connected.
 
 | | AI model with a key | Your AI app, through MCP |
 |---|---|---|
@@ -13,32 +13,24 @@ Both write the captions, the slides and the voice, and both design the video. Hy
 
 ## 1. An AI model with a key
 
-In `.env`, or on the start screen of the Mac app:
+Open **Connections**, choose a service, paste the key, choose a model and press **Test and save**. It asks the model one short question first, and only saves a key that works. It is used at once. You do not edit a file or restart anything.
 
-```
-LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_API_KEY=your OpenRouter key
-LLM_MODEL=deepseek/deepseek-v4.1-flash-1017
-```
-
-Then run `docker compose up -d` and `python3 ge.py setup`. Model names change, so check yours on openrouter.ai.
+| Service | Good to know |
+|---|---|
+| OpenRouter | One key for hundreds of models, with their prices. DeepSeek is a cheap choice. |
+| DeepSeek, directly | A key from DeepSeek itself |
+| Ollama | Free, and nothing leaves your computer. Small models write weaker posts, and on a 16 GB Mac there is little memory left for one while the platform runs. |
+| Another service | Any service with an OpenAI-style API |
 
 For each video the model gets three tries to make a good design. If it fails, the simple brand template is used.
 
 ## 2. Claude Code or Codex
 
-Connect it once. The token is `HUB_TOKEN` in your `.env` file.
+On the **Connections** page, press **Connect** next to Claude Code or Codex, copy the command, and paste it in the Terminal once. The page changes to **Connected** by itself when the app comes in, and later shows when it was last used.
 
-```bash
-claude mcp add --transport http growth-engine http://127.0.0.1:8090/mcp --header "Authorization: Bearer YOUR_HUB_TOKEN"
-```
+The command holds the key of the hub (`HUB_TOKEN`). That key can suggest ideas and make drafts. It cannot approve or publish.
 
-```bash
-export GROWTH_HUB_TOKEN=YOUR_HUB_TOKEN
-codex mcp add growth-engine --url http://127.0.0.1:8090/mcp --bearer-token-env-var GROWTH_HUB_TOKEN
-```
-
-Set the workspace to **Claude Code or Codex, when I ask**, approve an idea, and say:
+Choose Claude Code or Codex for the workspace, approve an idea, and say:
 
 > Use growth-engine. Take the approved ideas of my-brand, design the videos with HyperFrames, look at each preview and improve it, then save the videos and the captions.
 

@@ -21,7 +21,7 @@ python3 ge.py install
 docker compose restart n8n
 ```
 
-Publish it again in n8n afterwards. Do the same after changing `LLM_MODEL`, `LLM_API_KEY` or `POSTIZ_API_KEY`.
+Publish it again in n8n afterwards. You do not need this after changing a key or a model: n8n asks the hub, which uses what you saved under **Connections**.
 
 ## The hub
 

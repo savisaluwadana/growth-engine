@@ -113,6 +113,8 @@ class LlmHandler(Handler):
         if self.server.fake.reply:
             return self.answer(200, {"choices": [{"message": {"content": self.server.fake.reply}}]})
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+        if "You test a connection" in system:
+            return self.answer(200, {"choices": [{"message": {"content": "ready"}}]})
         if "You are a motion designer" in system:
             if self.server.fake.design:
                 return self.answer(200, {"choices": [{"message": {"content": self.server.fake.design.pop(0)}}]})

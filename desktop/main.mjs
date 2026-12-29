@@ -3,12 +3,11 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell,
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { answers, dockerExists, dockerRuns, findPython, isRepo, keep, readEnv, run, wait, writeEnv } from './commands.mjs';
+import { answers, dockerExists, dockerRuns, findPython, isRepo, keep, readEnv, run, wait } from './commands.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SETUP = pathToFileURL(join(here, 'setup.html')).href;
 const RAIL = 248;
-const KEYS = ['LLM_API_KEY', 'LLM_MODEL', 'POSTIZ_API_KEY'];
 let window, open = '', busy = false;
 const views = new Map();
 
@@ -140,9 +139,9 @@ async function openTool(tool, slug) {
 const say = (line) => { if (window && !window.isDestroyed() && window.webContents.getURL() === SETUP) window.webContents.send('line', String(line).slice(0, 400)); };
 
 async function state() {
-  const folder = repo(), values = settings();
+  const folder = repo();
   return { repo: folder, docker: await dockerExists(), dockerRuns: await dockerRuns(), python: await findPython(), running: Boolean(folder) && await answers(`${hub()}/health`),
-    ready: Boolean(folder) && existsSync(join(folder, '.ge/state.json')), keys: Object.fromEntries(KEYS.map((k) => [k, k === 'LLM_MODEL' ? values[k] || '' : Boolean(values[k])])),
+    ready: Boolean(folder) && existsSync(join(folder, '.ge/state.json')),
     postiz: address('posts'), steps: address('steps'), busy };
 }
 
@@ -174,24 +173,21 @@ const start = () => once(async () => {
     await wait(5000);
   }
   await ge('brands');
+  // The workflow goes in once, and again after an update. n8n starts again to see it.
+  const mark = join(repo(), '.ge/workflow-installed'), version = () => (existsSync(mark) ? readFileSync(mark, 'utf8') : '');
+  const before = version();
+  for (let n = 0; ; n += 1) {
+    try { await ge('install', '--once'); break; } catch (error) { if (n > 20) throw error; await wait(5000); }
+  }
+  if (version() !== before) {
+    await run('docker', ['compose', 'restart', 'n8n'], repo(), say);
+    say('The workflow is in n8n, switched off. Open Workflows, run it once by hand, then publish it.');
+  }
   for (let n = 0; n < 30 && !await answers(`${hub()}/health`); n += 1) await wait(2000);
   await enter();
 });
 
 const stop = () => once(() => run('docker', ['compose', 'stop'], repo(), say));
-
-const saveKeys = (given) => once(async () => {
-  const changes = Object.fromEntries(KEYS.filter((k) => typeof given[k] === 'string' && given[k].trim()).map((k) => [k, given[k].trim()]));
-  if (!existsSync(envFile())) await ge('init');
-  if (Object.keys(changes).length) writeEnv(envFile(), changes);
-  const values = settings();
-  if (await answers(`${hub()}/health`)) await run('docker', ['compose', 'up', '-d', '--force-recreate', 'hub'], repo(), say);
-  if (KEYS.every((k) => values[k]) && await answers(address('steps'))) {
-    await ge('install');
-    await run('docker', ['compose', 'restart', 'n8n'], repo(), say);
-    say('The workflow is in n8n, switched off. Open Workflows, run it once by hand, then publish it.');
-  }
-});
 
 /** Opens your screens, already signed in. */
 async function enter() {
@@ -214,7 +210,6 @@ async function home() {
 handle('state', 'setup', state);
 handle('start', 'setup', start);
 handle('stop', 'setup', stop);
-handle('keys', 'setup', saveKeys);
 handle('enter', 'setup', enter);
 handle('link-nod', 'setup', () => once(() => ge('nod-setup')));
 handle('nod-key', 'setup', () => ({ address: nod(), key: readEnv(nodFile()).NOD_AUTH_TOKEN || '' }));

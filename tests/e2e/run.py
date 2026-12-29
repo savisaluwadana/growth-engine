@@ -12,6 +12,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +25,7 @@ os.environ.update(GE_ENV_FILE=str(work / "env"), GE_STATE_DIR=str(work / "state"
                   N8N_USER_FOLDER=str(work), N8N_DIAGNOSTICS_ENABLED="false", N8N_ENCRYPTION_KEY="e2e-only")
 
 import fakes  # noqa: E402
-from growth import baserow, brands, research, workflow  # noqa: E402
+from growth import baserow, brands, hub, research, workflow  # noqa: E402
 from growth.config import Problem, Settings  # noqa: E402
 
 CHANNELS = [
@@ -57,9 +59,13 @@ def go():
 
 postiz, llm = fakes.postiz(CHANNELS), fakes.llm()
 (work / "env").write_text(f"BASEROW_EMAIL=e2e-{os.getpid()}@example.com\nBASEROW_PASSWORD=e2e-password-123\n"
-                          f"POSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n")
+                          f"HUB_TOKEN=test-hub-token\nDASHBOARD_KEY=test-dashboard-key\nPOSTIZ_API_KEY=test-postiz-key\nLLM_API_KEY=k\nLLM_MODEL=test-model\nLLM_BASE_URL={llm.url}\n")
 os.environ["GE_POSTIZ_URL"] = postiz.url
 settings = Settings()
+server = ThreadingHTTPServer(("127.0.0.1", 0), hub.handler(hub.Hub()))  # n8n gets its keys here
+os.environ["GE_HUB_URL"] = f"http://127.0.0.1:{server.server_port}"
+threading.Thread(target=server.serve_forever, daemon=True).start()
+settings.reload()
 
 print("Setup")
 state = baserow.Admin(settings).set_up()
