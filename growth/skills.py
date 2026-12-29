@@ -75,14 +75,15 @@ def check(rows, repo, why="", only=None):
             if name in seen or (only and name != only):
                 continue
             seen.add(name)
-            report = command(scanner, "scan", str(file.parent), "--no-llm", "--format", "json", timeout=300)
+            print(f"  checking {name}", flush=True)
             try:
+                report = command(scanner, "scan", str(file.parent), "--no-llm", "--format", "json", timeout=900)
                 scan = json.loads(report[report.index("{"):report.rindex("}") + 1])
                 risk = scan["risk_assessment"]
                 notes = "\n".join(f"- {i.get('severity', '')}: {i.get('explanation') or i.get('message') or i.get('pattern') or i.get('id', '')}"[:300]
                                   for i in scan.get("issues", [])[:12])
                 level = f"{risk['severity']} ({risk['score']}/100): {risk['recommendation']}"
-            except (ValueError, KeyError):
+            except (ValueError, KeyError, subprocess.TimeoutExpired):
                 level, notes = "NOT CHECKED", "The checker gave no result. Do not accept this skill."
             inside = file.parent.relative_to(folder).as_posix()
             key = f"{repo}|{name}"

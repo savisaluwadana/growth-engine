@@ -18,12 +18,40 @@ banned_claims = [
   "100% accurate",
 ]
 
+# How pictures and videos look. Placeholder colours: put your own here.
+[look]
+background = "#14213D"
+text = "#FFFFFF"
+accent = "#FCA311"
+font = "Inter"
+
 [research]
 sources = ["reddit", "youtube"]
 searches = [
   "clothing store owners answering Instagram DMs",
   "small online shop WhatsApp orders problems",
 ]
+
+# For Sellbird, the sales team. Fill this in when you start outreach. See docs/outreach.md.
+[sales]
+sender_name = ""
+sender_role = "Founder"
+sender_email = ""            # on a separate domain, never your main one
+email_provider = "gmail"     # gmail, microsoft or smtp
+website = ""
+booking_url = ""
+pricing = "Ask us"
+postal_address = ""          # must be real, it goes in every email
+industries = ["Clothing shop", "Fashion boutique"]
+titles = ["Owner", "Founder"]
+company_size = "1-50 employees"
+warmup_started = ""          # the day the mailbox warmup began, like "2027-01-05"
+max_emails_a_day = 20
+do_not_contact = []          # your customers, competitors and anyone who asked you to stop
+claude_or_codex = "claude"
+
+# Where to look: "Place" = "latitude,longitude,radius in km"
+[sales.places]
 
 # Run "python3 ge.py channels" to find the ID, then remove the # signs.
 # [[channels]]
