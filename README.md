@@ -201,7 +201,6 @@ Copy a file in `brands/` and follow [docs/adding-a-brand.md](docs/adding-a-brand
 | Add | What it would do here | Where it connects | Licence |
 |---|---|---|---|
 | [LiteLLM](https://github.com/BerriAI/litellm) | A monthly AI spending limit per brand, and one place to switch models | Between every part and the AI model | MIT, except its enterprise folder |
-| [Cal.diy](https://github.com/calcom/cal.diy) | Your own booking page for sales calls. Its makers advise it for personal use only, so use hosted Cal.com for real clients. | Sellbird's booking link, then the leads table | MIT |
 | [Umami](https://github.com/umami-software/umami) | Shows which posts and emails bring people to your website | Results table | MIT |
 | [Dub](https://github.com/dubinc/dub) | Short links that count clicks per post | Captions and the results table | AGPL, except its enterprise folders |
 | [Listmonk](https://github.com/knadh/listmonk) | Newsletters, for example for Into The Prompt | Accepted findings and published posts | AGPL |
@@ -216,6 +215,7 @@ Copy a file in `brands/` and follow [docs/adding-a-brand.md](docs/adding-a-brand
 
 **With tools you already have**
 
+- **Sellbird** can send people to any booking page. Put its link in `booking_url` under `[sales]` in the brand file.
 - **Nod** can also connect Gmail, Google Calendar, Slack and Notion, and you can talk to it on Telegram or WhatsApp.
 - **n8n** can connect many other apps, such as Google Sheets, without new code in the hub.
 - **Postiz** supports more networks than the brand files allow today, such as Pinterest and Reddit.
