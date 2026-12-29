@@ -1,5 +1,7 @@
 # Add a venture
 
+The easy way is **New workspace** in the [Mac app](mac-app.md). By hand:
+
 1. Copy a file in `brands/`. The file name must be the same as `slug`.
 2. Fill in every line. Put only true things in `facts`, because the AI uses them as they are.
 3. In Postiz, create a group with the same name as `postiz_group` and move the venture's channels into it.

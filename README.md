@@ -17,7 +17,19 @@ It suggests and prepares everything. **You approve, and you publish.**
 | Find leads, email them and answer (AI sales team) | **Sellbird** |
 | Find new skills and check them for safety | **skills.sh**, **SkillSpector** and Kit |
 
-**Contents:** [Architecture](#architecture) · [How each workflow works](#how-each-workflow-works) · [Set it up](#what-you-need) · [Use it](#use-it) · [What you can add](#what-you-can-add)
+**Contents:** [Architecture](#architecture) · [How each workflow works](#how-each-workflow-works) · [The Mac app](#the-mac-app) · [Set it up](#what-you-need) · [Use it](#use-it) · [What you can add](#what-you-can-add)
+
+## The Mac app
+
+One window with a **workspace for each venture**: approve ideas, look at slides and videos, answer leads and see results. Nod, Postiz, Sellbird, n8n and Baserow open inside it, and a Start button runs everything.
+
+```bash
+cd growth-engine/desktop
+npm install
+npm start
+```
+
+Guide: [docs/mac-app.md](docs/mac-app.md). It also works in a browser at http://localhost:8090. The steps below are the same work done in the Terminal.
 
 ## Architecture
 
@@ -58,7 +70,8 @@ Purple parts find and suggest. Green parts store and make. Grey parts are your d
 
 | Layer | Parts | Where it runs |
 |---|---|---|
-| Agents | Nod, Sellbird | Directly on your computer, as their own apps |
+| Your screens | The Mac app, or a browser | Directly on your computer |
+| Agents | Nod, Sellbird | Directly on your computer. Nod can also run in Docker, linked to the Mac app. |
 | Memory | Baserow | Docker |
 | Connection | Hub (the code in this repo) | Docker |
 | Makers | Open Carrusel, HyperFrames with Kokoro, OpenShorts | Docker. OpenShorts is off until you switch it on. |
@@ -183,8 +196,8 @@ Get one post working here before you go on. More help: [docs/setup.md](docs/setu
 ## Use it
 
 1. Ask Scout in Nod to research a brand, or run `python3 ge.py research into-the-prompt`.
-2. In Baserow (http://localhost:8085), accept or reject each row in **evidence**.
-3. Ask Penny for post ideas, or add a row to **briefs** yourself. Choose a format and set Status to **approved**.
+2. In the Mac app, keep or drop each finding under **Research**. (In Baserow, this is the **evidence** table.)
+3. Ask Penny for post ideas, or add one under **Ideas**, then press **Approve**. (In Baserow, this is the **briefs** table.)
 4. In n8n, open "Brief to Postiz drafts" and run it by hand. When you trust it, publish it and it checks every 2 minutes.
 5. Open Postiz, check the drafts and schedule them.
 
@@ -192,7 +205,7 @@ If Status turns to **error**, the Note says what to fix. Set it back to approved
 
 ## Add a venture
 
-Copy a file in `brands/` and follow [docs/adding-a-brand.md](docs/adding-a-brand.md). Everything else is shared.
+Choose **New workspace** in the Mac app, or copy a file in `brands/` and follow [docs/adding-a-brand.md](docs/adding-a-brand.md). Everything else is shared.
 
 ## What you can add
 

@@ -12,7 +12,7 @@ import traceback
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import baserow, brands, media, research, results, sales
+from . import baserow, brands, dashboard, media, research, results, sales
 from .config import STATE_DIR, Problem, Settings, load_state
 from .http import HttpError
 
@@ -249,6 +249,8 @@ def log(text):
 
 
 def handler(hub):
+    screens = dashboard.Dashboard(hub)
+
     class Handler(BaseHTTPRequestHandler):
         timeout = 30
 
@@ -266,7 +268,9 @@ def handler(hub):
         def do_GET(self):
             if self.path == "/health":
                 return self.reply(200, {"ok": True})
-            self.reply(405 if self.path == "/mcp" else 404, {"error": "Nothing here"})
+            if self.path == "/mcp":
+                return self.reply(405, {"error": "Nothing here"})
+            screens.get(self)
 
         def do_POST(self):
             length = self.headers.get("Content-Length", "")
@@ -285,6 +289,8 @@ def handler(hub):
                     return self.reply(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Not JSON"}})
                 result = answer(hub.tools, message)
                 return self.reply(202) if result is None else self.reply(200, result)
+            if self.path.startswith("/api/"):
+                return screens.post(self, body)
             slug = self.path.removeprefix("/sellbird/")
             if slug == self.path or not slug.replace("-", "").isalnum():
                 return self.reply(404, {"error": "Nothing here"})

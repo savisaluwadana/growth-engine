@@ -33,7 +33,7 @@ TABLES = {
                  select("Status", new="blue", accepted="green", rejected="red"), long("Summary"),
                  url("Source"), text("Platform"), day("Seen on"), text("Engagement"), text("Key")],
     "briefs": [text("Title"), link("Brand", "brands"), link("Pain point", "pain_points"),
-               select("Status", draft="gray", approved="blue", drafted="green", error="red"),
+               select("Status", draft="gray", approved="blue", drafted="green", error="red", rejected="light-gray"),
                long("Angle"), long("Offer"), long("Note"),
                select("Format", text="gray", image="blue", carousel="purple", video="orange", clips="yellow"),
                url("Source video"), yes_no("I may use this video"),
@@ -96,6 +96,13 @@ class Admin:
                     if "to" in body:
                         body.update(link_row_table_id=found[body.pop("to")], has_related_field=False)
                     existing[field["name"]] = self.call("POST", f"database/fields/table/{found[name]}/", body)
+                old = existing[field["name"]]
+                if field["type"] == "single_select":  # choices that are new since the table was made
+                    have = {o["value"] for o in old["select_options"]}
+                    new = [o for o in field["select_options"] if o["value"] not in have]
+                    if new:
+                        existing[field["name"]] = self.call("PATCH", f"database/fields/{old['id']}/", {
+                            "select_options": [{k: o[k] for k in ("id", "value", "color")} for o in old["select_options"]] + new})
             status = existing.get("Status")
             if status:
                 options[name] = {o["value"]: o["id"] for o in status["select_options"]}

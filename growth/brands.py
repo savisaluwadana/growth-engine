@@ -1,4 +1,6 @@
 """Reads brands/*.toml, checks them, and copies them to Baserow."""
+import json
+import os
 import re
 import tomllib
 
@@ -45,6 +47,49 @@ def load(folder=None):
     if not brands:
         raise Problem("There are no brand files in the brands folder.")
     return brands
+
+
+# The order of a brand file written by the dashboard, with a short note for each part.
+LAYOUT = (("slug", "name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts", "banned_claims"),
+          (("research", "What to search for"), ("look", "How pictures and videos look"), ("sound", "Sound for videos"),
+           ("sales", "For Sellbird, the sales team. See docs/outreach.md")))
+
+
+def value(v):
+    """One value as TOML. JSON writes texts, numbers, true and lists the same way TOML does."""
+    if isinstance(v, list):
+        return "[\n" + "".join(f"  {value(x)},\n" for x in v) + "]" if v else "[]"
+    return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def write(brand, folder=None):
+    """Saves a brand file after checking it. Nothing changes when there is a mistake."""
+    folder = folder or ROOT / "brands"
+    problems = check(brand, brand.get("slug", ""))
+    if problems:
+        raise Problem("Please fix this: " + "; ".join(problems))
+    others = [b for b in load(folder) if b["slug"] != brand["slug"]] if any(folder.glob("*.toml")) else []
+    for channel in brand.get("channels", []):
+        if any(c.get("postiz_channel_id") == channel["postiz_channel_id"] for b in others for c in b.get("channels", [])):
+            raise Problem(f"The {channel['platform']} channel already belongs to another workspace.")
+    if any(b["name"].lower() == brand["name"].lower() for b in others):
+        raise Problem("Another workspace already has this name.")
+    top, sections = LAYOUT
+    lines = [f"{k} = {value(brand[k])}" for k in top if k in brand]
+    for name, note in sections:
+        if brand.get(name):
+            tables = {k: v for k, v in brand[name].items() if isinstance(v, dict)}
+            lines += ["", f"# {note}", f"[{name}]"] + [f"{k} = {value(v)}" for k, v in brand[name].items() if k not in tables]
+            for key, table in tables.items():
+                lines += ["", f"[{name}.{key}]"] + [f"{json.dumps(k, ensure_ascii=False)} = {value(v)}" for k, v in table.items()]
+    for channel in brand.get("channels", []):
+        lines += ["", "[[channels]]"] + [f"{k} = {value(v)}" for k, v in channel.items()]
+    text = "\n".join(lines) + "\n"
+    if tomllib.loads(text) != {k: v for k, v in brand.items() if v not in ({}, []) or k in top}:
+        raise Problem("This could not be saved safely. Edit the brand file by hand.")
+    draft = folder / f".{brand['slug']}.new"
+    draft.write_text(text, encoding="utf-8")
+    os.replace(draft, folder / f"{brand['slug']}.toml")
 
 
 def check(brand, file_name):

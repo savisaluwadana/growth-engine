@@ -1,0 +1,323 @@
+"""Your own screens: one workspace per brand.
+
+This is the only place in the hub that can approve things, so it has its own key. Nod's key does not work here.
+"""
+import hashlib
+import hmac
+import json
+import re
+import threading
+import time
+from http.cookies import CookieError, SimpleCookie
+from urllib.parse import unquote, urlsplit
+
+from . import brands, research
+from .config import ROOT, STATE_DIR, Problem
+from .http import HttpError, request, send
+
+WEB = ROOT / "web"
+FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
+POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+          "img-src 'self' data: http://localhost:* https:; media-src http://localhost:* https:; "
+          "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+DAYS = 30
+EDITABLE = {"name", "audience", "offer", "tone", "language", "postiz_group", "active", "facts", "banned_claims", "channels", "research",
+            "look", "sound", "sales"}
+
+
+def picked(row, field):
+    return (row.get(field) or {}).get("value") or ""
+
+
+def files_of(brief):
+    """The finished pictures or videos of a brief."""
+    try:
+        found = json.loads(brief["Media"] or "[]")
+    except ValueError:
+        return []
+    return [{"path": m["path"], "video": m["path"].split("?")[0].endswith(".mp4")} for m in found
+            if isinstance(m, dict) and str(m.get("path", "")).startswith("http")] if isinstance(found, list) else []
+
+
+class Dashboard:
+    def __init__(self, hub):
+        self.hub, self.lock, self.tries = hub, threading.Lock(), []
+
+    # ---- Signing in ----
+
+    def key(self):
+        return self.hub.settings.need("DASHBOARD_KEY", 'Run "python3 ge.py init" to add it, then restart the hub.')
+
+    def ticket(self, until):
+        return f"{until}." + hmac.new(self.key().encode(), f"dashboard:{until}".encode(), hashlib.sha256).hexdigest()
+
+    def signed_in(self, handler):
+        try:
+            cookie = SimpleCookie(handler.headers.get("Cookie") or "").get("growth-session")
+        except CookieError:
+            return False
+        until = (cookie.value if cookie else "").split(".")[0]
+        return until.isdigit() and int(until) > time.time() and hmac.compare_digest(cookie.value, self.ticket(until))
+
+    def local(self, handler):
+        """Stops other websites from reaching this through your browser."""
+        host = handler.headers.get("Host") or ""
+        origin = handler.headers.get("Origin")
+        return urlsplit(f"//{host}").hostname in ("localhost", "127.0.0.1") and origin in (None, f"http://{host}")
+
+    def sign_in(self, handler, given):
+        with self.lock:
+            self.tries = [t for t in self.tries if t > time.time() - 60]
+            if len(self.tries) >= 10:
+                return self.answer(handler, 429, {"error": "Too many tries. Wait a minute."})
+            if not hmac.compare_digest(str(given.get("key", "")).strip().encode(), self.key().encode()):
+                self.tries.append(time.time())
+                return self.answer(handler, 401, {"error": "That key is not right. Copy DASHBOARD_KEY from your .env file."})
+        ticket = self.ticket(int(time.time()) + DAYS * 86400)
+        self.answer(handler, 200, {"ok": True}, {
+            "Set-Cookie": f"growth-session={ticket}; Path=/; HttpOnly; SameSite=Strict; Max-Age={DAYS * 86400}"})
+
+    # ---- Requests ----
+
+    def answer(self, handler, status, body, headers=(), kind="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        handler.send_response(status)
+        for name, value in {"Content-Type": f"{kind}; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store",
+                            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                            "Content-Security-Policy": POLICY, **dict(headers)}.items():
+            handler.send_header(name, value)
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    def get(self, handler):
+        path = urlsplit(handler.path).path
+        if not self.local(handler):
+            return self.answer(handler, 403, {"error": "Open this on your own computer."})
+        if path in FILES:
+            name, kind = FILES[path]
+            return self.answer(handler, 200, (WEB / name).read_bytes(), kind=kind)
+        self.run(handler, path, None)
+
+    def post(self, handler, body):
+        if not self.local(handler) or "application/json" not in (handler.headers.get("Content-Type") or ""):
+            return self.answer(handler, 403, {"error": "This request is not allowed."})
+        try:
+            given = json.loads(body)
+            assert isinstance(given, dict)
+        except (ValueError, AssertionError):
+            return self.answer(handler, 400, {"error": "Wrong format."})
+        try:
+            if handler.path == "/api/sign-in":
+                return self.sign_in(handler, given)
+        except Problem as error:
+            return self.answer(handler, 400, {"error": str(error)})
+        self.run(handler, urlsplit(handler.path).path, given)
+
+    def run(self, handler, path, given):
+        try:
+            if not self.signed_in(handler):
+                return self.answer(handler, 401, {"error": "Please sign in."})
+            parts = [unquote(p) for p in path.strip("/").split("/")][1:]
+            action = getattr(self, ("do_" if given is not None else "see_") + (parts[0].replace("-", "_") if parts else ""), None)
+            if not path.startswith("/api/") or not action or len(parts) > 2:
+                return self.answer(handler, 404, {"error": "Nothing here."})
+            arguments = parts[1:] + ([given] if given is not None else [])
+            if len(arguments) != action.__code__.co_argcount - 1:
+                return self.answer(handler, 404, {"error": "Nothing here."})
+            self.answer(handler, 200, action(*arguments))
+        except Problem as error:
+            self.answer(handler, 400, {"error": str(error)})
+        except (HttpError, OSError) as error:
+            self.answer(handler, 503, {"error": f"A part of the platform did not answer. {str(error)[:300]}"})
+
+    # ---- Reading ----
+
+    @property
+    def rows(self):
+        return self.hub.rows()
+
+    def file(self, slug):
+        found = next((b for b in brands.load() if b["slug"] == slug), None)
+        if not found:
+            raise Problem("This workspace does not exist.")
+        return found
+
+    def see_workspaces(self):
+        tables = {t: self.rows.list(t) for t in ("briefs", "evidence", "leads")}
+        ids = {r["Slug"]: r["id"] for r in self.rows.list("brands")}
+        out = []
+        for file in brands.load():
+            mine = {t: [r for r in rows if [b["id"] for b in r["Brand"]] == [ids.get(file["slug"])]] for t, rows in tables.items()}
+            waiting = sum(picked(r, "Status") in ("draft", "error") for r in mine["briefs"]) + sum(r["Needs you"] for r in mine["leads"])
+            out.append({"slug": file["slug"], "name": file["name"], "active": file.get("active", True),
+                        "look": {**brands.LOOK, **file.get("look", {})}, "waiting": waiting,
+                        "new_findings": sum(picked(r, "Status") == "new" for r in mine["evidence"])})
+        ports = STATE_DIR / "ports.json"
+        return {"workspaces": out, "sales": json.loads(ports.read_text()) if ports.exists() else {}, "tools": {
+            "posts": f"http://localhost:{self.hub.settings.get('POSTIZ_PORT', '4007')}",
+            "steps": f"http://localhost:{self.hub.settings.get('N8N_PORT', '5678')}",
+            "slides": f"http://localhost:{self.hub.settings.get('CAROUSEL_PORT', '3055')}",
+            "data": f"http://localhost:{self.hub.settings.get('BASEROW_PORT', '8085')}"}}
+
+    def see_workspace(self, slug):
+        self.file(slug)
+        of = lambda table: self.hub.tools().of(table, slug)  # noqa: E731
+        posts = of("content")
+        channel = lambda r: (r["Channel"][0]["value"].split(":")[-1] if r["Channel"] else "")  # noqa: E731
+        latest = {}
+        for r in sorted(of("results"), key=lambda r: r["Measured on"] or ""):
+            latest[r["Content"][0]["id"] if r["Content"] else r["id"]] = r
+        captions = {p["id"]: p for p in posts}
+        return {
+            "briefs": [{"id": r["id"], "title": r["Title"], "angle": r["Angle"] or "", "offer": r["Offer"] or "", "status": picked(r, "Status"),
+                        "format": picked(r, "Format") or "text", "note": r["Note"] or "", "source_video": r["Source video"] or "",
+                        "may_use": bool(r["I may use this video"]), "making": picked(r, "Media status") != "ready", "files": files_of(r),
+                        "captions": [{"channel": channel(p), "text": p["Caption"] or ""} for p in posts
+                                     if p["Brief"] and p["Brief"][0]["id"] == r["id"]]}
+                       for r in reversed(of("briefs"))],
+            "findings": [{"id": r["id"], "title": r["Title"], "summary": r["Summary"] or "", "source": r["Source"] or "",
+                          "platform": r["Platform"] or "", "seen_on": r["Seen on"], "engagement": r["Engagement"] or "",
+                          "status": picked(r, "Status")} for r in reversed(of("evidence")[-300:])],
+            "leads": [{"id": r["id"], "name": r["Name"], "company": r["Company"] or "", "email": r["Email"] or "", "stage": r["Stage"] or "",
+                       "intent": r["Intent"] or "", "reply": r["Last reply"] or "", "needs_you": r["Needs you"], "meeting": r["Meeting"] or "",
+                       "updated": r["Updated"]} for r in sorted(of("leads"), key=lambda r: r["Updated"] or "", reverse=True)[:300]],
+            "results": [{"title": r["Title"], "caption": (captions.get(i) or {}).get("Caption") or "", "measured_on": r["Measured on"],
+                         **{k.lower(): float(r[k] or 0) for k in ("Views", "Clicks", "Replies", "Likes")}}
+                        for i, r in sorted(latest.items(), key=lambda x: -float(x[1]["Views"] or 0))[:100]],
+            "research": self.hub.tools().jobs.get(slug)}
+
+    def see_settings(self, slug):
+        return {"brand": self.file(slug), "look": brands.LOOK, "music": brands.MUSIC, "voices": brands.VOICES,
+                "platforms": list(brands.PLATFORMS), "sources": sorted(brands.SOURCES)}
+
+    def see_channels(self):
+        """The channels in Postiz, so nobody has to copy IDs by hand."""
+        key = self.hub.settings.need("POSTIZ_API_KEY", "Add your Postiz key first.")
+        found = request("GET", f"{self.hub.settings.postiz_url}/integrations", headers={"Authorization": key})
+        return [{"id": c["id"], "name": c["name"], "platform": c["identifier"], "group": (c.get("customer") or {}).get("name") or "",
+                 "broken": bool(c.get("disabled") or c.get("refreshNeeded"))} for c in found]
+
+    def see_health(self):
+        """What works and what still needs a person."""
+        s, out = self.hub.settings, []
+
+        def add(name, ready, fix):
+            out.append({"name": name, "ready": bool(ready), "fix": "" if ready else fix})
+
+        def runs(address):
+            try:
+                send("GET", address, timeout=4)
+                return True
+            except HttpError:
+                return True
+            except OSError:
+                return False
+        add("AI model", s.get("LLM_API_KEY") and s.get("LLM_MODEL"), "Add the AI key and the model name.")
+        add("Postiz key", s.get("POSTIZ_API_KEY"), "Create it in Postiz: Settings > Developers > Public API.")
+        add("Postiz", runs(s.postiz_url), "Postiz is not running, or still starting.")
+        parts = s.get("COMPOSE_PROFILES").split(",")
+        if "makers" in parts:
+            add("Pictures", runs(s.carousel_url), "Open Carrusel is not running, or still starting.")
+            add("Videos", runs(f"{s.render_url}/health"), "The video maker is not running, or still starting.")
+        if "clips" in parts:
+            add("Clips", runs(f"{s.clips_url}/health"), "OpenShorts is not running, or still starting.")
+        return out
+
+    # ---- Changing ----
+
+    def own(self, table, slug, row_id):
+        """The row, but only if it belongs to this one workspace."""
+        row = next((r for r in self.hub.tools().of(table, slug) if r["id"] == row_id), None)
+        if not row:
+            raise Problem("This is not in this workspace anymore. Reload the page.")
+        return row
+
+    def do_brief(self, slug, given):
+        """Creates or changes an idea."""
+        text = {k: str(given.get(k) or "").strip() for k in ("title", "angle", "offer", "format", "source_video")}
+        from .hub import FORMATS
+        if not text["title"] or text["format"] not in FORMATS:
+            raise Problem("Give the idea a title and a format.")
+        if text["format"] == "clips" and not research.clean_url(text["source_video"]):
+            raise Problem("Add the full link of the long video.")
+        if text["format"] != "clips" and not text["angle"]:
+            raise Problem("Say what this post should tell people.")
+        values = {"Title": text["title"][:150], "Angle": text["angle"][:2000], "Offer": text["offer"][:500], "Format": text["format"],
+                  "Source video": text["source_video"], "I may use this video": given.get("may_use") is True}
+        if not given.get("id"):
+            brand = self.hub.tools().brand(slug)
+            return {"id": self.rows.add("briefs", {**values, "Brand": [brand["id"]], "Status": "draft"})["id"]}
+        row = self.own("briefs", slug, given["id"])
+        if picked(row, "Status") not in ("draft", "error", "rejected"):
+            raise Problem("This idea is already being made. Reject it first if you want to change it.")
+        clip = any("/clip-" in f["path"] for f in files_of(row))
+        if clip and values["Format"] != "video":
+            raise Problem("A clip from a long video has to stay a video.")
+        if not clip and any((row[k] or "") != values[k] for k in ("Title", "Angle", "Offer")) or picked(row, "Format") != values["Format"]:
+            values.update({"Media": "", "Media status": None})  # old pictures no longer fit the new words
+        self.rows.change("briefs", row["id"], values)
+        return {"id": row["id"]}
+
+    def do_decide_brief(self, slug, given):
+        row, choice = self.own("briefs", slug, given.get("id")), given.get("choice")
+        status = picked(row, "Status")
+        if choice == "approve" and status in ("draft", "error", "rejected"):
+            if picked(row, "Format") == "clips" and not row["I may use this video"]:
+                raise Problem("Confirm first that you may use this video.")
+            if picked(row, "Format") != "clips" and not (row["Angle"] or "").strip():
+                raise Problem("Say what this post should tell people first.")
+            change = {"Status": "approved", "Note": ""}
+        elif choice == "reject" and status in ("draft", "error", "approved"):
+            change = {"Status": "rejected", "Note": ""}
+        elif choice == "restore" and status == "rejected":
+            change = {"Status": "draft", "Note": ""}
+        elif choice == "remake" and status in ("draft", "error", "approved") and not any("/clip-" in f["path"] for f in files_of(row)):
+            change = {"Status": "approved", "Note": "", "Media": "", "Media status": None}
+        else:
+            raise Problem("This idea has moved on. Reload the page.")
+        self.rows.change("briefs", row["id"], change)
+        return {"ok": True}
+
+    def do_decide_finding(self, slug, given):
+        if given.get("choice") not in ("new", "accepted", "rejected"):
+            raise Problem("Choose keep or drop.")
+        self.rows.change("evidence", self.own("evidence", slug, given.get("id"))["id"], {"Status": given["choice"]})
+        return {"ok": True}
+
+    def do_lead_done(self, slug, given):
+        self.rows.change("leads", self.own("leads", slug, given.get("id"))["id"], {"Needs you": False})
+        return {"ok": True}
+
+    def do_research(self, slug, given):
+        topic = str(given.get("topic") or "").strip()
+        if len(topic) < 4:
+            raise Problem("Say what to search for, in a few words.")
+        return {"message": self.hub.tools().research(slug, topic)}
+
+    def do_settings(self, slug, given):
+        """Saves the brand file. Only known parts can change, and never the slug."""
+        brand = {**self.file(slug), **{k: v for k, v in given.items() if k in EDITABLE}}
+        return self.save(brand)
+
+    def do_new_workspace(self, given):
+        name = " ".join(str(given.get("name") or "").split())
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40]
+        if not slug:
+            raise Problem("Give the workspace a name with letters or digits.")
+        if (ROOT / "brands" / f"{slug}.toml").exists():
+            raise Problem("Another workspace already has this name.")
+        text = lambda k: str(given.get(k) or "").strip()  # noqa: E731
+        for key, label in (("audience", "who it is for"), ("offer", "what it offers"), ("tone", "how it should sound")):
+            if not text(key):
+                raise Problem(f"Say {label}.")
+        look = {k: v for k, v in (given.get("look") or {}).items() if k in ("background", "text", "accent")}
+        self.save({"slug": slug, "name": name, "audience": text("audience"), "offer": text("offer"), "tone": text("tone"),
+                   "language": text("language") or "English", "postiz_group": name, "facts": [], "banned_claims": [],
+                   "look": {**brands.LOOK, **look}})
+        return {"slug": slug}
+
+    def save(self, brand):
+        with self.lock:
+            brands.write(brand)
+            brands.sync(self.rows, brands.load())
+        return {"ok": True}

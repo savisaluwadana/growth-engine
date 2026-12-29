@@ -4,6 +4,8 @@
 .tools/
 research-output/
 outreach/
+node_modules/
+dist/
 approved-skills/
 music/*
 !music/README.md

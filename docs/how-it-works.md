@@ -3,6 +3,7 @@
 | Part | Job | Holds |
 |---|---|---|
 | Baserow | Ideas, briefs, captions, status | The truth about what was written |
+| Your screens | Workspaces, approving, settings. The Mac app shows them, and the hub serves them. | Your sign-in key |
 | Hub | Gives Nod its tools, hears from Sellbird, runs the makers, collects results | Its own token |
 | n8n | Writes captions and makes the drafts, every 2 minutes | Keys for Baserow, Postiz and the AI |
 | Open Carrusel, HyperFrames, OpenShorts | Pictures, videos, clips | Nothing important |
@@ -24,7 +25,7 @@ Sellbird ───┘        ^    (you approve)          └─> OpenShorts ─�
 - **No brand mix-ups.** A brief needs exactly one brand. The channel must belong to that brand here, and be in that brand's group in Postiz. The AI only sees one brand at a time. A caption that names another of your brands is stopped.
 - **No duplicates.** Each brief and channel pair has one row in the content table. The caption is saved before the draft is made. If the answer from Postiz is lost, the next run looks for a draft with the same text on the same channel before it makes one. n8n runs one job at a time.
 - **Failures wait.** If Postiz or the AI is down, the brief stays approved and the next run tries again.
-- **Agents suggest, you decide.** Nod and Sellbird can only add findings, draft briefs and leads. They have no way to approve.
+- **Agents suggest, you decide.** Nod and Sellbird can only add findings, draft briefs and leads. They have no way to approve. Your screens can, so they use a separate key, and refuse other websites and Nod's key.
 - **The AI writes words, not designs.** Pictures and videos come from fixed templates, so text from the AI or the internet can never run as code.
 - **Problems reach you.** Banned claims, long captions and refusals set the brief to error, with a note.
 

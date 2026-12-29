@@ -1,0 +1,16 @@
+{
+  "name": "growth-engine-desktop",
+  "productName": "Growth Engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-packager . \"Growth Engine\" --platform=darwin --out=../dist --overwrite --app-bundle-id=local.growth-engine --app-category-type=public.app-category.business --ignore=\"^/dist\" --prune=true && codesign --force --deep --sign - \"../dist/Growth Engine-darwin-$(node -p process.arch)/Growth Engine.app\" && open \"../dist/Growth Engine-darwin-$(node -p process.arch)\""
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}

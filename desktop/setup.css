@@ -1,0 +1,31 @@
+:root { color-scheme: light dark; --page: #fff; --ink: #1b1e23; --soft: #5b626d; --line: #d5dae0; --wash: #f3f5f7; --main: #14213d; --on: #fff; --bad: #b3261e; --good: #17693f; }
+@media (prefers-color-scheme: dark) { :root { --page: #1a1d21; --ink: #eceef1; --soft: #a3abb6; --line: #3a414a; --wash: #24282e; --main: #fca311; --on: #14213d; --bad: #ff9a90; --good: #7ed3a2; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.drag { position: fixed; inset: 0 0 auto; height: 38px; -webkit-app-region: drag; }
+main { max-width: 620px; margin: 0 auto; padding: 84px 28px; }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; margin: 0 0 8px; }
+h2 { font-size: 19px; margin: 0 0 4px; }
+p { margin: 0 0 16px; color: var(--soft); }
+section { border-top: 1px solid var(--line); margin-top: 38px; padding-top: 24px; }
+ul { list-style: none; margin: 0 0 22px; padding: 0; }
+li { display: flex; justify-content: space-between; gap: 20px; padding: 9px 0; border-top: 1px solid var(--line); }
+li span:last-child { color: var(--bad); text-align: right; }
+li.ok span:last-child { color: var(--good); }
+.does { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+button { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--page); border-radius: 8px; padding: 7px 16px; cursor: pointer; }
+button.main { background: var(--main); border-color: var(--main); color: var(--on); font-weight: 600; }
+button.text { border: 0; padding: 0; text-decoration: underline; background: none; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #fca311; outline-offset: 2px; }
+#problem { color: var(--bad); }
+#problem:empty { display: none; }
+pre { background: var(--wash); border-radius: 8px; padding: 12px 14px; max-height: 240px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+form { display: grid; gap: 6px; justify-items: start; }
+label { font-weight: 600; margin-top: 8px; }
+small { font-weight: 400; color: var(--good); }
+input { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid var(--soft); border-radius: 8px; background: var(--page); color: var(--ink); }
+form p { margin: 8px 0; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; user-select: text; }
+dd { margin: 0; overflow-wrap: anywhere; }

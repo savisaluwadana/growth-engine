@@ -1,6 +1,6 @@
 # Paste this into Nod
 
-Connect the hub first (docs/nod.md, step 2). Then paste everything below the line into Nod's main chat. Nod will ask you to confirm the bots and schedules.
+Connect Nod first: Link Nod in the Mac app, or docs/nod.md. Then paste everything below the line into Nod's main chat. Nod will ask you to confirm the bots and schedules.
 
 ---
 

@@ -1,6 +1,6 @@
 # What comes next
 
-Built: research, briefs, captions, pictures, carousels, videos with sound, clips, Postiz drafts, Sellbird, Nod's bots, the skill finder and results.
+Built: research, briefs, captions, pictures, carousels, videos with sound, clips, Postiz drafts, Sellbird, Nod's bots, the skill finder, results, and the Mac app with a workspace for each venture.
 
 Still open, in this order:
 

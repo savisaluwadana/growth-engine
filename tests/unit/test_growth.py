@@ -43,6 +43,17 @@ class Brands(unittest.TestCase):
             brands.load(folder)
 
 
+    def test_saving_a_brand_keeps_every_value(self):
+        folder = Path(tempfile.mkdtemp())
+        for brand in brands.load():
+            brand = {**brand, "facts": ['He said "yes" \\ no', "සිංහල", "line\nbreak"], "channels": [{"platform": "x", "postiz_channel_id": brand["slug"]}]}
+            brands.write(brand, folder)
+            self.assertEqual(next(b for b in brands.load(folder) if b["slug"] == brand["slug"]), brand)
+        with self.assertRaises(Problem):
+            brands.write({**GOOD, "slug": "../bad"}, folder)
+        self.assertEqual(len(list(folder.iterdir())), 2)
+
+
 class Workflow(unittest.TestCase):
     def setUp(self):
         self.flow = workflow.build(Settings(), STATE)

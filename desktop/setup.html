@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>Growth Engine</title>
+<link rel="stylesheet" href="setup.css">
+<script src="setup.js" defer></script>
+</head>
+<body>
+<div class="drag"></div>
+<main>
+  <h1 id="title">Checking your Mac</h1>
+  <p id="about"></p>
+  <ul id="needs"></ul>
+  <div class="does" id="main"></div>
+  <p id="problem" role="alert"></p>
+  <pre id="log" hidden aria-label="What is happening"></pre>
+
+  <section id="keys" hidden>
+    <h2>Keys</h2>
+    <p>Saved only in the .env file on this Mac. Leave a box empty to keep what is there.</p>
+    <form>
+      <label for="llm">AI key <small id="has-llm"></small></label><input id="llm" type="password" autocomplete="off">
+      <label for="model">AI model</label><input id="model" autocomplete="off" placeholder="The exact name from your AI provider">
+      <label for="postiz">Postiz key <small id="has-postiz"></small></label><input id="postiz" type="password" autocomplete="off">
+      <p>Make the Postiz key in Postiz under Settings, Developers, Public API. <button type="button" class="text" id="open-postiz">Open Postiz</button></p>
+      <button>Save keys</button>
+    </form>
+  </section>
+
+  <section id="nod" hidden>
+    <h2>Link Nod</h2>
+    <p>This starts Nod as a small server on this Mac. It gets your workspaces by itself. The real Nod app and this app then share the same bots and chats. The first time takes a while, and it needs several GB of memory.</p>
+    <div class="does"><button id="link">Link Nod</button><button id="show-key">Show the address and token for the Nod app</button></div>
+    <dl id="nod-details" hidden><dt>Address</dt><dd id="nod-address"></dd><dt>Token</dt><dd id="nod-token"></dd></dl>
+    <p id="nod-help" hidden>In the Nod app, choose Nod, Replay onboarding, Connect to a server. Then enter these two.</p>
+  </section>
+</main>
+</body>
+</html>

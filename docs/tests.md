@@ -23,11 +23,20 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 - Replies become findings without names, and results are saved once a day per post
 - An unsafe or unchecked skill is not installed
 
+**The screens and the Mac app**, on Linux:
+
+- 28 checks with the real Baserow: signing in, approving, keeping workspaces apart, settings and new workspaces
+- The app opened every screen, signed itself in, and started from a fresh folder. Docker was a **stand-in** in that test.
+- The real Nod server opened inside the app, signed in, and connected to the hub
+- Pages of other tools could not use the app's controls
+- An app bundle for Apple silicon Macs could be made, but it was **not opened on a Mac**
+
 ## Not checked yet
 
 - Starting `compose.yaml` and building its images. The format is valid, but image downloads are blocked in the test workspace.
 - The real Postiz, a real AI model, a live last30days search and the real OpenShorts
-- The Nod app itself. Only its connection to the hub was tested, with another client.
+- The Mac app on a real Mac, Link Nod with Docker, and the Nod app connected to the same server
+- Nod's bots with a real AI model
 - Sending a real email with Sellbird
 - Publishing a real post
 
@@ -38,9 +47,10 @@ With the real n8n 2.50.20 and the real Baserow 3.0.2, and **stand-ins** for Post
 3. **No mix-ups:** approve one brief for each of two brands, then run once. Check every draft's account and tone.
 4. **Failure:** run `docker compose stop postiz`, approve a brief and run the workflow. It should fail. Run `docker compose start postiz`, wait until it opens, and run again. You should have exactly one draft per channel.
 5. **Carousel and video:** approve one brief of each format. Check the look and the text, and listen to the voice.
-6. **Nod:** ask Penny for one idea. It should appear in briefs as a draft.
-7. **Sellbird:** send yourself one approved email, answer it, and look for the reply in the leads table.
-8. **Results:** a day after your first real post, look in the results table.
+6. **Mac app:** press Start, make a test workspace, and approve one idea from Today.
+7. **Nod:** ask Penny for one idea. It should appear in briefs as a draft.
+8. **Sellbird:** send yourself one approved email, answer it, and look for the reply in the leads table.
+9. **Results:** a day after your first real post, look in the results table.
 
 ## Run the automatic tests
 

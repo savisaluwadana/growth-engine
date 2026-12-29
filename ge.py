@@ -6,7 +6,7 @@ import sys
 if sys.version_info < (3, 12):
     sys.exit("Growth Engine needs Python 3.12 or newer.")
 
-from growth import baserow, brands, hub, research, results, sales, skills, workflow
+from growth import baserow, brands, hub, nod, research, results, sales, skills, workflow
 from growth.config import Problem, Settings, create_env, load_state, save_state
 from growth.http import HttpError, Unreachable, request, send
 
@@ -96,6 +96,13 @@ def cmd_sales_share(args):
 
 def cmd_sellbird(args):
     sys.exit(sales.run(args.brand, args.arguments or ["dashboard"]))
+
+
+def cmd_nod_setup(_):
+    address = nod.set_up(Settings())
+    print(f"Nod is running at {address} and can see your workspaces.\n"
+          f"To use the Nod app too, its token is NOD_AUTH_TOKEN in {(nod.SERVER / '.env').relative_to(nod.ROOT)}.\n"
+          "Connect an AI model in Nod, then paste nod/setup-prompt.md into its chat to create the bots.")
 
 
 def cmd_skills(args):
@@ -195,6 +202,7 @@ def main():
         ("sales-setup", cmd_sales_setup, "prepare Sellbird, the sales team, for one brand"),
         ("sales-share", cmd_sales_share, "give Sellbird the customer problems you accepted"),
         ("sellbird", cmd_sellbird, "run any Sellbird command for one brand, such as dashboard"),
+        ("nod-setup", cmd_nod_setup, "run Nod as a small server, so the Nod app and the Mac app share it"),
         ("skills", cmd_skills, "find, check or install skills"),
         ("hub", cmd_hub, "run the hub without Docker"),
     ]:

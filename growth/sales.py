@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 
 from . import ai
-from .config import ROOT, Problem
+from .config import ROOT, STATE_DIR, Problem
 from .media import plain
 
 VERSION, COMMIT = "v0.5.0", "8c743f1c475f61f7b2c04e50501cf6938a126ed6"
@@ -49,10 +49,11 @@ def key_for(settings, slug):
 
 def port_for(slug):
     """Remembers one port per brand."""
-    file = HOMES / "ports.json"
+    file = STATE_DIR / "ports.json"
     ports = json.loads(file.read_text()) if file.exists() else {}
     if slug not in ports:
         ports[slug] = max(ports.values(), default=5554) + 1
+        STATE_DIR.mkdir(mode=0o700, exist_ok=True)
         file.write_text(json.dumps(ports, indent=1))
     return ports[slug]
 

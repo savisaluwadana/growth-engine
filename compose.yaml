@@ -198,10 +198,10 @@ services:
     volumes:
       - ./.env:/app/.env:ro
       - ./.ge:/app/.ge
-      - ./brands:/app/brands:ro
+      - ./brands:/app/brands
       - ./music:/app/music:ro
       - ./research-output:/app/research-output
-    networks: [app, makers, video]
+    networks: [app, makers, video, agents]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
       interval: 30s
@@ -255,6 +255,9 @@ networks:
   makers:
   video:
     internal: true
+  # Only the hub and Nod's server meet here, so Nod cannot reach Baserow, n8n or Postiz.
+  agents:
+    name: growth-engine-agents
 
 volumes:
   baserow-data:
