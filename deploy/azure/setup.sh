@@ -3,10 +3,13 @@
 #   bash deploy/azure/setup.sh          the first time, and again to finish a setup that stopped halfway
 #   bash deploy/azure/setup.sh update   sends newer code to the server
 #   bash deploy/azure/setup.sh remove   deletes the server and everything on it
-# To choose something else:  REGION=southeastasia SIZE=Standard_B2as_v2 bash deploy/azure/setup.sh
+# It finds a region and a size that your subscription allows. To choose yourself:  REGION=southeastasia SIZE=Standard_B2as_v2 bash deploy/azure/setup.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-GROUP=${GROUP:-growth-engine} REGION=${REGION:-centralindia} SIZE=${SIZE:-Standard_B2ms}
+GROUP=${GROUP:-growth-engine} REGION=${REGION:-} SIZE=${SIZE:-}
+# Close to Sri Lanka first. Every size here has 2 processors and 8 GB of memory, the cheapest first.
+REGIONS="centralindia southindia southeastasia malaysiawest indonesiacentral uaenorth eastasia japaneast koreacentral australiaeast"
+SIZES="Standard_B2ms Standard_B2as_v2 Standard_B2s_v2 Standard_D2as_v5 Standard_D2s_v5 Standard_D2as_v4 Standard_D2s_v4 Standard_D2s_v3"
 NAME=growth-engine
 
 say() { printf '\n%s\n' "$*"; }
@@ -22,6 +25,27 @@ on_server() { # runs vm.sh there and gives back what it said
 }
 wanted() { sed -n "s/^$1=//p" <<< "$2" | head -n 1; }
 
+choose() { # finds a region that your subscription allows, and a size that is available there
+  local allowed region size offered places=""
+  allowed=$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value!=null].parameters.listOfAllowedLocations.value[]" -o tsv 2> /dev/null | tr -d ' \r' | tr '[:upper:]' '[:lower:]' | sort -u || true)
+  if [ -n "$REGION" ]; then places=$REGION
+  elif [ -z "$allowed" ]; then places="centralindia southeastasia"
+  else
+    for region in $REGIONS; do grep -qx "$region" <<< "$allowed" && places="$places $region"; done
+    for region in $allowed; do grep -qw "$region" <<< "$places" || places="$places $region"; done
+    say "Your subscription allows these regions: $(tr '\n' ' ' <<< "$allowed")"
+  fi
+  for region in $places; do
+    say "Looking for a server in $region. This takes a minute."
+    offered=$(az vm list-skus -l "$region" --resource-type virtualMachines --query "[?!(restrictions[?type=='Location'])].name" -o tsv 2> /dev/null | tr -d '\r' || true)
+    for size in ${SIZE:-$SIZES}; do
+      if grep -qx "$size" <<< "$offered"; then REGION=$region SIZE=$size; return; fi
+    done
+  done
+  stop "No fitting server is available for your subscription right now, in: $places
+Try again later, or choose one yourself: REGION=... SIZE=... bash deploy/azure/setup.sh"
+}
+
 command -v az > /dev/null || stop "The Azure command line is missing. Open https://shell.azure.com, or on a Mac: brew install azure-cli"
 az account show > /dev/null 2>&1 || az login > /dev/null
 git rev-parse HEAD > /dev/null 2>&1 || stop "Run this inside the growth-engine folder that you cloned from GitHub."
@@ -35,6 +59,13 @@ fi
 
 if [ -z "$(state)" ]; then
   [ "${1:-}" = update ] && stop "There is no server yet. Run this without the word update."
+  choose
+  old=$(az group show -n "$GROUP" --query location -o tsv 2> /dev/null || true)
+  if [ -n "$old" ] && [ "$old" != "$REGION" ]; then
+    say "An earlier try left the group \"$GROUP\" in $old. It has no server in it, and must go before a new start in $REGION."
+    ask "Type the word delete to remove it:" delete || stop "Nothing was changed."
+    az group delete -n "$GROUP" --yes
+  fi
   say "This makes one server ($SIZE in $REGION) in your subscription \"$(az account show --query name -o tsv)\". It costs money while it is on, and a little for its disk and address while it is off."
   ask "Type yes to go on:" yes || stop "Nothing was made."
   say "1 of 4. Making the server. This takes about 5 minutes."
@@ -44,7 +75,7 @@ if [ -z "$(state)" ]; then
   key=$HOME/.ssh/growth-engine
   [ -f "$key" ] || { mkdir -p "$HOME/.ssh"; ssh-keygen -q -t ed25519 -N '' -C growth-engine -f "$key"; }
   az deployment group create -g "$GROUP" -n growth-engine -f deploy/azure/main.bicep -p vmSize="$SIZE" sshPublicKey="$(cat "$key.pub")" > /dev/null \
-    || stop "Azure could not make everything. If it says that the size is not available, try another one: SIZE=Standard_B2as_v2 bash deploy/azure/setup.sh
+    || stop "Azure could not make everything. If it speaks about a quota, look at Subscriptions > Usage + quotas in the Azure portal.
 If it speaks about roles, your account must be Owner of the subscription."
 fi
 

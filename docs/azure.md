@@ -19,6 +19,8 @@ flowchart LR
 - A free Tailscale account, with Tailscale on your Mac and phone. It is the private connection to your server.
 - About 45 minutes, most of it waiting
 
+**Azure for Students** works. The script finds a region that your subscription allows. When your credit is used up, Azure stops the subscription, so save a copy of your data before that.
+
 ## Set it up
 
 Open https://shell.azure.com, choose Bash, and paste:
@@ -116,7 +118,7 @@ Claude Code and Codex can reach the server too, while it is on. Use `https://gro
 
 | You see | Do this |
 |---|---|
-| "The size is not available" | `SIZE=Standard_B2as_v2 bash deploy/azure/setup.sh`, or another REGION |
+| "No fitting server is available" | Azure for Students allows only a few regions, and they fill up. Try again later, or set `REGION=` and `SIZE=` yourself. |
 | Your screens do not open | Is Tailscale on? Did you open the start link 3 minutes ago? |
 | It never switches off | Look under **Activity**. It says why it is on. Often the Postiz key is missing. |
 | A post did not go out | Look at the runs of **growth-engine-timer** in Azure, and at the post in Postiz |
